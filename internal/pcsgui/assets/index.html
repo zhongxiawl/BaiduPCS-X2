@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BaiduPCS-X2</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2064%2064'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'b'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%233b7bff'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%231f56d6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20x%3D'3'%20y%3D'3'%20width%3D'58'%20height%3D'58'%20rx%3D'13'%20fill%3D'url(%23b)'%2F%3E%3Cpath%20d%3D'M16.5%2044%20C12.5%2044%209.8%2040.8%2010.6%2036.6%20C11.4%2032.6%2014.9%2029.9%2018.8%2030.4%20C20%2024.6%2025.3%2021%2030.7%2022.6%20C34.8%2018.9%2041.4%2020.5%2043.6%2026%20C48.1%2026.6%2050.9%2030.4%2050.2%2035%20C51.5%2039.6%2048.2%2043.6%2043.7%2043.6%20Z'%20fill%3D'%23fff'%2F%3E%3Cpath%20d%3D'M29%2026.5%20L29%2036.5'%20stroke%3D'%231f56d6'%20stroke-width%3D'4'%20stroke-linecap%3D'round'%2F%3E%3Cpath%20d%3D'M22.5%2034%20L29%2040.5%20L35.5%2034'%20fill%3D'none'%20stroke%3D'%231f56d6'%20stroke-width%3D'4'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%2F%3E%3Cpath%20d%3D'M46%2031%20L40.5%2040.5%20L45%2040.5%20L41.5%2049.5%20L51%2038.5%20L46.5%2038.5%20L50%2031%20Z'%20fill%3D'%23ffd54a'%2F%3E%3C%2Fsvg%3E">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<div class="app" id="app">
+  <!-- 左侧导航 -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6.4 16.9 C4.9 16.9 3.9 15.7 4.2 14.2 C4.5 12.9 5.8 12 7.1 12.2 C7.5 10.4 9.4 9.1 11.3 9.7 C12.7 8.4 14.8 9 15.6 10.6 C17.1 10.8 18.1 12.1 17.8 13.6 C18.3 15.1 17 16.6 15.3 16.6 Z" fill="#fff"/>
+          <path d="M10.9 9.6 L10.9 13.3" stroke="#1f56d6" stroke-width="1.5" stroke-linecap="round"/>
+          <path d="M8.6 12.4 L10.9 14.7 L13.2 12.4" fill="none" stroke="#1f56d6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M15.7 10.6 L13.9 13.7 L15.3 13.7 L14.3 16.4 L17.4 12.8 L15.8 12.8 L17 10.6 Z" fill="#ffd54a"/>
+        </svg>
+      </div>
+      <div class="brand-text"><b>BaiduPCS-X2</b><span>二代</span></div>
+    </div>
+    <nav class="nav" id="nav">
+      <div class="nav-group">
+        <span class="nav-group-title">文件</span>
+        <button class="nav-item active" data-view="files">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <span>全部文件</span>
+        </button>
+        <button class="nav-item" data-view="recycle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/></svg>
+          <span>回收站</span>
+        </button>
+      </div>
+      <div class="nav-group">
+        <span class="nav-group-title">传输</span>
+        <button class="nav-item" data-view="tasks">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
+          <span>传输任务</span><em class="nav-badge hidden" id="taskBadge">0</em>
+        </button>
+        <button class="nav-item" data-view="offline">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .42-8.98 6 6 0 0 0-11.6 1.62A4 4 0 0 0 6.5 19z"/><path d="M12 12v6"/><path d="m9.5 15.5 2.5 2.5 2.5-2.5"/></svg>
+          <span>离线下载</span>
+        </button>
+      </div>
+      <div class="nav-group">
+        <span class="nav-group-title">分享</span>
+        <button class="nav-item" data-view="import">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+          <span>提取链接</span>
+        </button>
+        <button class="nav-item" data-view="shares">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4"/><path d="m15.4 6.5-6.8 4"/></svg>
+          <span>我的分享</span>
+        </button>
+      </div>
+    </nav>
+    <div class="side-foot">
+      <div class="quota">
+        <div class="quota-top"><span>网盘空间</span><span id="quotaPct">--</span></div>
+        <div class="quota-bar"><i id="quotaFill"></i></div>
+        <div class="quota-text" id="quotaText">登录后显示</div>
+      </div>
+      <button class="nav-item side-settings" data-view="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h0a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55h0a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v0a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>
+        <span>设置</span>
+      </button>
+      <button class="side-quit" id="btnQuit" title="退出程序，并结束后台正在运行的任务">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+        退出程序
+      </button>
+    </div>
+  </aside>
+
+  <!-- 主区域 -->
+  <main class="main">
+    <header class="topbar">
+      <h1 id="pageTitle">文件</h1>
+      <div class="top-right">
+        <button class="icon-btn" id="btnRefresh" title="刷新">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        </button>
+        <div class="account" id="accountWrap">
+          <button class="account-chip" id="accountChip"></button>
+          <div class="account-menu hidden" id="accountMenu"></div>
+        </div>
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- ============ 文件 ============ -->
+      <section class="view" id="view-files">
+        <div class="panel files-panel">
+          <div class="files-top">
+            <div class="pathbar">
+              <button class="icon-btn" id="btnBack" title="后退">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+              </button>
+              <button class="icon-btn" id="btnForward" title="前进">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
+              <button class="icon-btn" id="btnUp" title="上一级">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+              </button>
+              <div class="crumbs" id="crumbs"></div>
+            </div>
+            <div class="searchbar">
+              <input id="searchInput" type="text" placeholder="搜索网盘文件…" autocomplete="off" spellcheck="false">
+              <label class="chk"><input type="checkbox" id="searchRecursive"><span>含子目录</span></label>
+              <button class="btn btn-primary btn-sm" id="btnSearch">搜索</button>
+            </div>
+          </div>
+
+          <div class="actions">
+            <div class="actions-left">
+              <button class="btn btn-primary" id="btnUploadFiles">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>上传文件
+              </button>
+              <button class="btn" id="btnUploadFolder">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 16v-5"/><path d="m9.5 13 2.5-2.5 2.5 2.5"/></svg>上传文件夹
+              </button>
+              <button class="btn" id="btnMkdir">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg>新建文件夹
+              </button>
+              <button class="btn" id="btnTransfer">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h13"/><path d="m14 4 3 3-3 3"/><path d="M20 17H7"/><path d="m10 14-3 3 3 3"/></svg>转存链接
+              </button>
+            </div>
+            <div class="actions-right">
+              <div class="view-switch" id="viewSwitch">
+                <button class="icon-btn" id="btnViewList" title="列表视图" data-fileview="list">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+                </button>
+                <button class="icon-btn" id="btnViewGrid" title="图标视图" data-fileview="grid">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
+                </button>
+              </div>
+              <span class="sel-info" id="selInfo"></span>
+              <button class="btn btn-sm" data-selact="download">下载</button>
+              <button class="btn btn-sm" data-selact="share">分享</button>
+              <button class="btn btn-sm" data-selact="move">移动</button>
+              <button class="btn btn-sm" data-selact="copy">复制</button>
+              <button class="btn btn-sm" data-selact="rename">重命名</button>
+              <button class="btn btn-sm btn-danger" data-selact="delete">删除</button>
+            </div>
+          </div>
+
+          <div class="table-wrap" id="tableWrap">
+            <table class="ftable" id="fileTable">
+              <thead>
+                <tr>
+                  <th class="col-check"><input type="checkbox" id="checkAll" title="全选"></th>
+                  <th class="col-name sortable" data-sort="name">名称</th>
+                  <th class="col-size sortable num" data-sort="size">大小</th>
+                  <th class="col-time sortable" data-sort="time">修改时间</th>
+                  <th class="col-ops">操作</th>
+                </tr>
+              </thead>
+              <tbody id="fileTbody"></tbody>
+            </table>
+            <div class="file-grid hidden" id="fileGrid"></div>
+            <div class="state-box hidden" id="fileState"></div>
+          </div>
+          <div class="files-foot" id="filesFoot"></div>
+        </div>
+      </section>
+
+      <!-- ============ 传输任务 ============ -->
+      <section class="view hidden" id="view-tasks">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>传输任务</h2>
+              <p class="sub" id="taskStats">下载、上传、转存都会在这里显示实时进度与运行日志，可随时取消</p>
+            </div>
+            <div class="head-btns">
+              <button class="btn btn-sm" id="btnCancelAll">暂停全部</button>
+              <button class="btn btn-sm" id="btnRetryAll">重试全部失败</button>
+              <button class="btn btn-sm" id="btnClearTasks">清除已结束</button>
+            </div>
+          </div>
+          <div class="task-list" id="taskList"></div>
+        </div>
+      </section>
+
+      <!-- ============ 我的分享 ============ -->
+      <section class="view hidden" id="view-shares">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>我的分享</h2>
+              <p class="sub">查看当前生效的分享链接与提取码，或取消分享</p>
+            </div>
+            <div class="pager">
+              <button class="btn btn-sm" id="sharePrev">上一页</button>
+              <span class="pager-num" id="sharePageNum">第 1 页</span>
+              <button class="btn btn-sm" id="shareNext">下一页</button>
+            </div>
+          </div>
+          <div class="actions">
+            <div class="actions-left">
+              <label class="chk"><input type="checkbox" id="shareCheckAll"><span>全选本页</span></label>
+              <button class="btn btn-sm btn-danger" id="btnShareCancelBatch">取消选中分享</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="ftable simple" id="shareTable">
+              <thead>
+                <tr><th class="col-check"></th><th>分享链接</th><th>提取码</th><th>分享内容</th><th>有效期</th><th class="num">浏览</th><th class="col-ops">操作</th></tr>
+              </thead>
+              <tbody id="shareTbody"></tbody>
+            </table>
+            <div class="state-box hidden" id="shareState"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 离线下载 ============ -->
+      <section class="view hidden" id="view-offline">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>离线下载</h2>
+              <p class="sub">把 HTTP / 磁力链 / 电驴资源提交到网盘云端下载，完成后保存在指定网盘目录</p>
+            </div>
+            <div class="pager">
+              <button class="btn btn-sm" id="btnOfflineRefresh">刷新</button>
+              <button class="btn btn-sm btn-primary" id="btnOfflineAdd">添加任务</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="ftable simple" id="offlineTable">
+              <thead>
+                <tr><th>任务名称</th><th>源地址</th><th>保存目录</th><th>状态</th><th class="num">大小</th><th class="col-ops">操作</th></tr>
+              </thead>
+              <tbody id="offlineTbody"></tbody>
+            </table>
+            <div class="state-box hidden" id="offlineState"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 回收站 ============ -->
+      <section class="view hidden" id="view-recycle">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>回收站</h2>
+              <p class="sub">删除的文件会先进入回收站，可在此还原或彻底清除</p>
+            </div>
+            <div class="pager">
+              <button class="btn btn-sm" id="recyclePrev">上一页</button>
+              <span class="pager-num" id="recyclePageNum">第 1 页</span>
+              <button class="btn btn-sm" id="recycleNext">下一页</button>
+            </div>
+          </div>
+          <div class="actions">
+            <div class="actions-left">
+              <button class="btn btn-sm" id="btnRecycleRestore">还原选中</button>
+              <button class="btn btn-sm btn-danger" id="btnRecycleDelete">彻底删除选中</button>
+            </div>
+            <div class="actions-right">
+              <button class="btn btn-sm btn-danger-ghost" id="btnRecycleClear">清空回收站</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="ftable simple" id="recycleTable">
+              <thead>
+                <tr>
+                  <th class="col-check"><input type="checkbox" id="recycleCheckAll"></th>
+                  <th>名称</th><th>原路径</th><th class="num">大小</th><th>删除时间</th><th>剩余保留</th><th class="col-ops">操作</th>
+                </tr>
+              </thead>
+              <tbody id="recycleTbody"></tbody>
+            </table>
+            <div class="state-box hidden" id="recycleState"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 设置 ============ -->
+      <section class="view hidden" id="view-settings">
+        <div class="panel settings">
+          <div class="panel-head">
+            <div>
+              <h2>设置</h2>
+              <p class="sub">等价于命令行 <code>config set</code>，保存后立即写入 pcs_config.json</p>
+            </div>
+          </div>
+          <form id="settingsForm" autocomplete="off">
+            <div class="set-group">
+              <h3>下载</h3>
+              <div class="field">
+                <label for="setSaveDir">默认保存目录 <code class="cfg-key">savedir</code></label>
+                <div class="input-row">
+                  <input id="setSaveDir" type="text" spellcheck="false">
+                  <button type="button" class="btn" id="btnPickSaveDir">浏览…</button>
+                  <button type="button" class="btn" id="btnOpenSaveDir">打开目录</button>
+                </div>
+                <p class="hint">下载时如不单独指定目录，文件会按网盘路径结构保存在此目录下。</p>
+              </div>
+              <div class="grid2">
+                <div class="field"><label for="setMaxParallel">下载最大并发量（全部连接数）<code class="cfg-key">max_parallel</code></label><input id="setMaxParallel" type="number" min="1" max="128"></div>
+                <div class="field"><label for="setMaxDownloadLoad">同时下载的文件数 <code class="cfg-key">max_download_load</code></label><input id="setMaxDownloadLoad" type="number" min="1" max="64"></div>
+                <div class="field"><label for="setMaxDownloadRate">下载限速（KB/s，0 为不限）<code class="cfg-key">max_download_rate</code></label><input id="setMaxDownloadRate" type="number" min="0"></div>
+                <div class="field"><label for="setCacheSize">下载缓存（KB）<code class="cfg-key">cache_size</code></label><input id="setCacheSize" type="number" min="1024"></div>
+              </div>
+              <label class="chk"><input type="checkbox" id="setNoCheck"><span>关闭下载完成后的 MD5 校验 <code class="cfg-key">no_check</code></span></label>
+            </div>
+
+            <div class="set-group">
+              <h3>上传</h3>
+              <div class="grid2">
+                <div class="field"><label for="setMaxUploadParallel">单文件上传最大并发 <code class="cfg-key">max_upload_parallel</code></label><input id="setMaxUploadParallel" type="number" min="1" max="128"></div>
+                <div class="field"><label for="setMaxUploadLoad">同时上传的文件数 <code class="cfg-key">max_upload_load</code></label><input id="setMaxUploadLoad" type="number" min="1" max="64"></div>
+                <div class="field"><label for="setMaxUploadRate">上传限速（KB/s，0 为不限）<code class="cfg-key">max_upload_rate</code></label><input id="setMaxUploadRate" type="number" min="0"></div>
+                <div class="field">
+                  <label for="setUPolicy">上传遇到同名文件的策略 <code class="cfg-key">upload_policy</code></label>
+                  <select id="setUPolicy">
+                    <option value="skip">skip - 跳过已存在的文件</option>
+                    <option value="overwrite">overwrite - 覆盖已存在的文件</option>
+                    <option value="rsync">rsync - 仅大小变化时上传</option>
+                  </select>
+                </div>
+              </div>
+              <label class="chk"><input type="checkbox" id="setIgnoreIllegal"><span>忽略上传文件名中的非法字符 <code class="cfg-key">ignore_illegal</code></span></label>
+            </div>
+
+            <div class="set-group">
+              <h3>通用</h3>
+              <div class="field">
+                <label>界面主题</label>
+                <div class="theme-cards" id="themeCards">
+                  <button type="button" class="theme-card" data-theme="light">
+                    <span class="tc-thumb tc-light">
+                      <i class="tc-side"></i>
+                      <i class="tc-line l1"></i><i class="tc-line l2"></i><i class="tc-line l3"></i>
+                    </span>
+                    <span class="tc-name">浅色</span>
+                    <span class="tc-check">✓</span>
+                  </button>
+                  <button type="button" class="theme-card" data-theme="dark">
+                    <span class="tc-thumb tc-dark">
+                      <i class="tc-side"></i>
+                      <i class="tc-line l1"></i><i class="tc-line l2"></i><i class="tc-line l3"></i>
+                    </span>
+                    <span class="tc-name">深色</span>
+                    <span class="tc-check">✓</span>
+                  </button>
+                  <button type="button" class="theme-card" data-theme="system">
+                    <span class="tc-thumb tc-split">
+                      <i class="tc-half tc-half-light"></i><i class="tc-half tc-half-dark"></i>
+                      <i class="tc-line l1"></i><i class="tc-line l2"></i><i class="tc-line l3"></i>
+                    </span>
+                    <span class="tc-name">跟随系统</span>
+                    <span class="tc-check">✓</span>
+                  </button>
+                </div>
+                <p class="hint">「跟随系统」随 Windows 的浅色 / 深色设置自动切换；选浅色或深色则固定使用对应主题。</p>
+              </div>
+              <label class="chk"><input type="checkbox" id="setClipWatch"><span>复制到百度分享链接时自动弹出链接面板（监听剪贴板变化）</span></label>
+              <p class="hint">每复制一次链接触发一次，复制文件或普通文本不会触发；识别后可选择「仅转存到网盘」或「转存后下载」。读取剪贴板需要浏览器授权，若被拦截请手动粘贴。</p>
+            </div>
+
+            <div class="set-group">
+              <h3>传输任务</h3>
+              <div class="field">
+                <label for="setAutoRetry">失败自动重试次数（0 关闭，1-3）</label>
+                <select id="setAutoRetry">
+                  <option value="0">关闭</option>
+                  <option value="1">1 次</option>
+                  <option value="2">2 次</option>
+                  <option value="3">3 次</option>
+                </select>
+                <p class="hint">网络抖动类失败按 5 秒起递增退避后自动重发；登录态失效类错误不自动重试。</p>
+              </div>
+              <div class="field">
+                <label for="setIdleExit">关窗后空闲自动退出（0 不自动退出）</label>
+                <select id="setIdleExit">
+                  <option value="0">不自动退出</option>
+                  <option value="10">10 分钟</option>
+                  <option value="30">30 分钟</option>
+                  <option value="60">1 小时</option>
+                  <option value="120">2 小时</option>
+                </select>
+                <p class="hint">托盘常驻期间，没有打开窗口且没有在跑任务超过该时长后自动退出；有任务在跑时不会退出。</p>
+              </div>
+              <div class="field">
+                <label>本地残留与配置备份</label>
+                <div class="head-btns">
+                  <button type="button" class="btn btn-sm" id="btnExportConfig">导出配置与历史</button>
+                  <button type="button" class="btn btn-sm" id="btnImportConfig">导入配置与历史</button>
+                  <button type="button" class="btn btn-sm" id="btnCleanupStage">清理暂存残留</button>
+                </div>
+                <p class="hint">导入后需重启程序生效；清理仅删除上传拖拽暂存目录内的临时文件。</p>
+              </div>
+            </div>
+
+            <div class="set-group">
+              <h3>网络</h3>
+              <div class="field">
+                <label for="setProxy">代理服务器（留空为不使用）<code class="cfg-key">proxy</code></label>
+                <input id="setProxy" type="text" spellcheck="false" placeholder="http://127.0.0.1:7890">
+                <p class="hint">代理与 User-Agent 等其余高级项仍可在命令行用 <code>BaiduPCS-X2 config set</code> 修改。</p>
+              </div>
+            </div>
+
+            <div class="set-group">
+              <h3>关于</h3>
+              <div class="about-box">
+                <p>本程序 <b>BaiduPCS-X2（二代）</b> 基于上游 <a href="https://github.com/qjfoidnh/BaiduPCS-Go" target="_blank" rel="noopener">qjfoidnh/BaiduPCS-Go</a>（源自 iikira/BaiduPCS-Go 原版）二次修改，<b>by 中夏</b>。</p>
+                <p>二次修改内容：Windows 桌面 GUI 壳（内嵌 Web 界面、零 CGO、零第三方前端库）、浏览器自动登录抓取 Cookie、文件列表右键菜单、分享链接面板（提取/转存）、剪贴板后端读取免授权识别分享链接（Win32 事件监听为主、低频轮询兜底）、浅色/深色/跟随系统三档主题、侧边栏分组导航、系统托盘常驻（左键唤起主窗口，右键菜单显示主窗口 / 设置 / 批量取消任务 / 重试全部失败 / 退出）、目录分页、会话 Cookie 鉴权、离线下载、分享管理、回收站与传输任务管理。</p>
+                <p class="hint" style="margin-top:8px"><button type="button" class="btn btn-sm" id="btnOpenLogDir">打开日志目录</button></p>
+                <p class="hint">上游仓库：https://github.com/qjfoidnh/BaiduPCS-Go ｜ 许可：Apache-2.0</p>
+              </div>
+            </div>
+
+            <div class="set-foot">
+              <button type="submit" class="btn btn-primary" id="btnSaveSettings">保存设置</button>
+              <span class="hint" id="cfgPath"></span>
+            </div>
+          </form>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- 登录遮罩 -->
+<div class="login-mask hidden" id="loginMask">
+  <div class="login-card">
+    <button class="login-close hidden" id="loginClose" title="关闭">×</button>
+    <div class="login-head">
+      <div class="login-logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19a4.5 4.5 0 0 0 .5-8.96A6 6 0 0 0 6.1 9.3 5 5 0 0 0 6.5 19h11z"/><path d="M12 12v5"/><path d="M9.5 14.5 12 12l2.5 2.5"/></svg>
+      </div>
+      <h2>登录百度网盘</h2>
+      <p>登录凭据只保存在本机配置文件中，程序直接连接百度网盘服务器，不经过任何第三方。</p>
+    </div>
+    <div class="auto-pane">
+      <p class="auto-desc">点击下方按钮弹出浏览器窗口，在里面扫码或用帐号登录百度网盘；登录成功后程序会<b>自动抓取 Cookie</b>，无需手动复制。</p>
+      <button type="button" class="btn btn-primary btn-block" id="btnAutoLogin">在浏览器中登录百度网盘</button>
+      <div class="auto-status hidden" id="autoStatus"></div>
+      <button type="button" class="btn btn-ghost btn-block hidden" id="btnAutoCancel">取消并关闭浏览器窗口</button>
+    </div>
+    <div class="manual-divider"><span>手动登录（兜底）</span></div>
+    <div class="login-tabs">
+      <button type="button" class="ltab active" data-ltab="cookies">Cookie 粘贴</button>
+      <button type="button" class="ltab" data-ltab="bduss">BDUSS + STOKEN</button>
+    </div>
+    <form id="loginForm" autocomplete="off">
+      <div class="lpane" id="lpane-cookies">
+        <label for="loginCookies">百度网盘 Cookie</label>
+        <textarea id="loginCookies" rows="4" placeholder="BAIDUID=...; BDUSS=...; STOKEN=...; ..." spellcheck="false"></textarea>
+        <div class="tip">
+          <b>获取方法：</b>用浏览器登录 <code>pan.baidu.com</code> 后按 <kbd>F12</kbd> → 切换到 <b>Network（网络）</b> → 刷新页面 → 点左侧第一条请求 → 在右侧 <b>Request Headers</b> 里找到 <code>Cookie:</code>，把冒号后面的整段内容复制粘贴到这里。<br>
+          内容必须包含 <code>BDUSS</code>；转存、分享功能还需要 <code>STOKEN</code>。
+        </div>
+      </div>
+      <div class="lpane hidden" id="lpane-bduss">
+        <div class="field">
+          <label for="loginBduss">BDUSS</label>
+          <textarea id="loginBduss" rows="2" spellcheck="false" placeholder="从百度 Cookie 中复制 BDUSS 的值"></textarea>
+        </div>
+        <div class="field">
+          <label for="loginStoken">STOKEN（可选，转存 / 分享需要）</label>
+          <input id="loginStoken" type="text" spellcheck="false" placeholder="在 pan.baidu.com 页面的 Cookie 中获取，注意不是 bdstoken">
+        </div>
+      </div>
+      <div class="login-error hidden" id="loginError"></div>
+      <button type="submit" class="btn btn-primary btn-block" id="btnLogin">手动登录</button>
+    </form>
+    <p class="login-foot">登录成功后即可在「文件」页管理网盘，也可随时在右上角切换 / 退出帐号。</p>
+  </div>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toastRoot" class="toasts"></div>
+<script src="/assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+# 构建产物
+/dist/
+*.exe
+*.test
+*.out
+*.tmp
+
+# GUI 运行期浏览器专用 profile（本地隔离，不含源码）
+gui_browser_profile/
+gui_login_profile/
+
+# 编辑器 / 系统杂项
+/CODEBUDDY.md
+.DS_Store
+Thumbs.db
