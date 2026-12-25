@@ -41,6 +41,9 @@ require (
 	github.com/shurcooL/sanitized_anchor_name v1.0.0 // indirect
 	github.com/tidwall/match v1.1.1 // indirect
 	github.com/tidwall/pretty v1.2.0 // indirect
+	github.com/zzl/go-com v1.5.0 // indirect
+	github.com/zzl/go-webview2 v0.0.0-20230129130204-9df4a7d166d5 // indirect
+	github.com/zzl/go-win32api/v2 v2.0.1 // indirect
 	golang.org/x/sync v0.0.0-20190911185100-cd5d95a43a6e // indirect
 	google.golang.org/protobuf v1.33.0 // indirect
 )

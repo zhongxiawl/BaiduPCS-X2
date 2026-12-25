@@ -15,6 +15,20 @@
 
 成品与源码见 [Releases](../../releases)。
 
+## v5.0.0-desktop：全新桌面内核（不再依赖浏览器）
+
+v4.x 的窗口是借本机浏览器 `--app` 模式拉起来的，带来三个结构性缺陷：任务栏图标取自网页 favicon 被放大糊掉、和用户浏览器共用 profile 导致扩展污染界面、必须开本地端口并用令牌鉴权。v5.0.0 起新增一条独立内核（`internal/desktop/`）：
+
+- **自建 Win32 窗口**：窗口类、任务栏图标（按 32/16 尺寸分别从 exe 图标资源取，不缩放）、高 DPI 感知、最小尺寸全部由本进程管理
+- **WebView2 控件渲染**：不启动 msedge.exe/chrome.exe，不读用户浏览器的扩展、书签、登录态
+- **零 CGO**：`zzl/go-webview2` 是 syscall 直调 COM 的纯 Go 绑定，可在 Linux 上交叉编译 Windows exe
+- **同进程消息桥**替代 HTTP：请求 `{id,method,params}` / 响应 `{id,ok,data}` / 事件 `{event,data}`，没有端口、令牌、超时兜底
+- `WebView2Loader.dll` 按架构内嵌并在启动时释放 + 预加载，保持单 exe 解压即用
+
+入口：`BaiduPCS-X2.exe desktop`，或链接期加 `-X main.defaultMode=desktop` 编出双击直进新内核的 exe。
+
+当前状态：地基已验收（原生窗口 + 桥 + 只读业务链路：登录态、配额、目录列表、诊断日志），上传/下载/转存等写操作在后续批次接入。不带参数启动仍走功能完整的旧界面，可随时回退。
+
 ## 上游说明
 
 # BaiduPCS-Go 百度网盘客户端(加强版)

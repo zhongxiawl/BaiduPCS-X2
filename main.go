@@ -16,6 +16,7 @@ import (
 	"github.com/olekukonko/tablewriter"
 	"github.com/peterh/liner"
 	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs"
+	"github.com/qjfoidnh/BaiduPCS-Go/internal/desktop"
 	"github.com/qjfoidnh/BaiduPCS-Go/internal/pcscommand"
 	"github.com/qjfoidnh/BaiduPCS-Go/internal/pcsconfig"
 	"github.com/qjfoidnh/BaiduPCS-Go/internal/pcsfunctions/pcsdownload"
@@ -56,10 +57,12 @@ const (
 
 var (
 	// Version 版本号
-	Version = "v4.5.3-gui"
+	Version = "v5.0.0-desktop"
 
 	historyFilePath = filepath.Join(pcsconfig.GetConfigDir(), "pcs_command_history.txt")
-	reloadFn        = func(c *cli.Context) error {
+	// defaultMode 链接期可覆盖：""（默认，旧界面）或 "desktop"（新内核）。
+	defaultMode = ""
+	reloadFn    = func(c *cli.Context) error {
 		err := pcsconfig.Config.Reload()
 		if err != nil {
 			fmt.Printf("重载配置错误: %s\n", err)
@@ -89,6 +92,26 @@ func init() {
 	default:
 		fmt.Printf("WARNING: config init error: %s\n", err)
 	}
+}
+
+// runDesktop 启动全新桌面内核。
+// 平台无关：非 Windows 平台由 desktop.Run 直接返回「不支持」，
+// 这样同一份源码在 Linux 上也能编译与跑单测。
+func runDesktop(version string) error {
+	cfgDir := pcsconfig.GetConfigDir()
+	logPath := filepath.Join(cfgDir, "desktop.log")
+	desktop.SetMeta(desktop.Meta{
+		Version:   version,
+		ConfigDir: cfgDir,
+		LogPath:   logPath,
+	})
+	// 注册桥方法（本轮批次：自检 / 账号 / 配额 / 目录列表 / 日志）
+	desktop.RegisterAll(desktop.GetBridge())
+	return desktop.Run(desktop.Options{
+		Version:   version,
+		ConfigDir: cfgDir,
+		UserData:  filepath.Join(cfgDir, "desktop-userdata"),
+	})
 }
 
 func main() {
@@ -132,7 +155,15 @@ func main() {
 
 		// 桌面版：不带参数运行（例如直接双击 exe）默认进入图形界面；
 		// 设置环境变量 BAIDUPCS_GO_CLI=1 可回到原版的命令行交互模式。
+		// defaultMode 由链接期 -X main.defaultMode=desktop 指定：
+		// 留空时走功能完整的旧界面（借浏览器窗口），为 desktop 时直接进新内核。
 		if os.Getenv("BAIDUPCS_GO_CLI") == "" {
+			if defaultMode == "desktop" {
+				if err := runDesktop(Version); err != nil {
+					fmt.Println(err)
+				}
+				return
+			}
 			if err := pcsgui.Run(pcsgui.Options{Version: Version}); err != nil {
 				fmt.Println(err)
 			}
@@ -336,6 +367,27 @@ func main() {
 	}
 
 	app.Commands = []cli.Command{
+		{
+			// 全新桌面内核：自建 Win32 窗口 + WebView2 渲染，不启动外部浏览器进程。
+			// 与 gui 命令（借 Edge/Chrome 的 --app 窗口）是两条独立通道，功能补齐前
+			// 默认入口仍走 gui，保证用户随时有功能完整的版本可用。
+			Name:    "desktop",
+			Aliases: []string{"d"},
+			Usage:   "启动全新桌面内核 (原生窗口 + WebView2, 不依赖浏览器)",
+			Description: `
+	启动新版桌面内核:
+	窗口、任务栏图标、DPI 缩放全部由本进程管理, 不启动任何外部浏览器进程,
+	也就不受用户浏览器扩展、书签、登录状态影响;
+	前后端同进程消息桥通信, 无本地端口、无访问令牌.
+
+	依赖: WebView2 运行时 (Win11 自带; Win10 装过新版 Edge 即有).
+	所需的 WebView2Loader.dll 已内嵌, 首次运行自动释放到配置目录.
+`,
+			Category: "其他",
+			Action: func(c *cli.Context) error {
+				return runDesktop(app.Version)
+			},
+		},
 		{
 			Name:    "gui",
 			Aliases: []string{"g"},

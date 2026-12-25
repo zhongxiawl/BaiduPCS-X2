@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>BaiduPCS-X2</title>
+<style>
+/* BaiduPCS-X2 桌面版样式
+   设计目标：信息密度优先、深色为主、没有多余装饰。
+   WebView2 就是 Chromium，所以可以放心用 grid / 变量 / 圆角，
+   但避免花哨动效，滚动和列表要跟手。 */
+
+:root {
+  --bg: #0b0f16;
+  --bg2: #0e141d;
+  --panel: #121a26;
+  --line: #1d2939;
+  --line2: #263447;
+  --text: #e7eef7;
+  --muted: #8ba0b8;
+  --accent: #4c8dff;
+  --accent2: #22d3ee;
+  --danger: #ef4444;
+  --radius: 10px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 "Microsoft YaHei UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  overflow: hidden;
+  /* 桌面应用不该有文本选中的蓝框到处跑 */
+  user-select: none;
+}
+
+body::before {
+  /* 极淡的顶部光晕，避免整片纯黑显得廉价 */
+  content: "";
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 260px;
+  background: radial-gradient(720px 220px at 24% -40%, rgba(76, 141, 255, .18), transparent 70%);
+  pointer-events: none;
+}
+
+#app {
+  display: grid;
+  grid-template-columns: 212px 1fr;
+  height: 100%;
+  position: relative;
+}
+
+/* ---------------- 侧边栏 ---------------- */
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 12px;
+  background: linear-gradient(180deg, var(--bg2), #0a0e15);
+  border-right: 1px solid var(--line);
+}
+
+.brand { display: flex; align-items: center; gap: 10px; padding: 2px 4px 6px; }
+.logo {
+  width: 34px; height: 34px; border-radius: 9px;
+  display: grid; place-items: center; color: #fff;
+  background: linear-gradient(150deg, #3b82f6, #22d3ee);
+  box-shadow: 0 6px 16px -8px rgba(59, 130, 246, .9);
+}
+.brand-txt { display: flex; flex-direction: column; line-height: 1.25; }
+.brand-txt b { font-size: 14px; letter-spacing: .3px; }
+.brand-txt span { font-size: 11px; color: var(--muted); }
+
+#nav { display: flex; flex-direction: column; gap: 2px; }
+.nav-item {
+  display: flex; align-items: center; gap: 9px;
+  padding: 9px 10px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--muted);
+  font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
+}
+.nav-item .ico { width: 16px; text-align: center; opacity: .85; }
+.nav-item:hover { background: #16202e; color: var(--text); }
+.nav-item.active {
+  background: linear-gradient(90deg, rgba(76, 141, 255, .18), rgba(76, 141, 255, .04));
+  color: #fff;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.badge {
+  margin-left: auto; min-width: 17px; height: 17px; padding: 0 5px;
+  border-radius: 9px; background: var(--accent); color: #fff;
+  font-size: 11px; font-style: normal; line-height: 17px; text-align: center;
+}
+
+.quota { margin-top: auto; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: #0f1620; }
+.quota-top { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-bottom: 7px; }
+.bar { height: 5px; border-radius: 3px; background: #1b2635; overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .3s; }
+
+.side-foot {
+  font-size: 11.5px; color: var(--muted); padding: 0 4px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* ---------------- 主区 ---------------- */
+.main { display: flex; flex-direction: column; min-width: 0; height: 100%; }
+
+.top {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 14px; border-bottom: 1px solid var(--line);
+  background: rgba(13, 19, 27, .72);
+}
+.spacer { flex: 1; }
+
+.icon-btn {
+  width: 30px; height: 30px; border-radius: 8px;
+  border: 1px solid var(--line2); background: #121a26; color: var(--text);
+  font-size: 14px; cursor: pointer; line-height: 1;
+}
+.icon-btn:hover { background: #17212f; border-color: #33455c; }
+.icon-btn:disabled { opacity: .35; cursor: default; }
+
+.crumb {
+  font-size: 13px; color: var(--text); padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: #0f1620;
+  max-width: 46%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+
+.search {
+  width: 200px; height: 30px; padding: 0 10px;
+  border: 1px solid var(--line2); border-radius: 8px;
+  background: #0f1620; color: var(--text); font: inherit; font-size: 12.5px;
+  outline: none;
+}
+.search:focus { border-color: var(--accent); }
+.search::placeholder { color: #5f738a; }
+
+.view { display: none; flex: 1; min-height: 0; flex-direction: column; }
+.view.shown { display: flex; }
+
+/* 文件列表 */
+.table-head, .row {
+  display: grid;
+  grid-template-columns: 1fr 108px 156px;
+  align-items: center;
+}
+.table-head {
+  padding: 8px 16px; font-size: 12px; color: var(--muted);
+  border-bottom: 1px solid var(--line);
+}
+.c-size, .c-time { text-align: right; }
+
+.list { flex: 1; overflow: auto; padding: 4px 8px 8px; }
+
+.row {
+  padding: 8px 8px; border-radius: 8px; cursor: default;
+  font-size: 13px;
+}
+.row:hover { background: #16202e; }
+.row.sel { background: rgba(76, 141, 255, .16); box-shadow: inset 0 0 0 1px rgba(76, 141, 255, .35); }
+.c-name { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.c-name span.t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ft {
+  flex: none; width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center;
+  font-size: 11px;
+}
+.ft.dir { background: rgba(250, 204, 21, .16); color: #facc15; }
+.ft.file { background: rgba(76, 141, 255, .14); color: #7fb0ff; }
+.ft.img { background: rgba(34, 211, 238, .14); color: var(--accent2); }
+.ft.zip { background: rgba(168, 85, 247, .16); color: #c084fc; }
+.ft.vid { background: rgba(244, 114, 182, .16); color: #f472b6; }
+.c-size, .c-time { color: var(--muted); font-size: 12.5px; }
+
+/* 图标视图 */
+.list-icon {
+  flex: 1; overflow: auto; padding: 14px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 10px;
+  align-content: start;
+}
+.card {
+  padding: 12px 8px 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: #101823; text-align: center; cursor: default;
+}
+.card:hover { border-color: #33455c; background: #141e2b; }
+.card.sel { border-color: var(--accent); background: rgba(76, 141, 255, .12); }
+.card .big { font-size: 26px; line-height: 1.2; }
+.card .nm {
+  margin-top: 7px; font-size: 12px; line-height: 1.35; word-break: break-all;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  min-height: 32px;
+}
+
+.empty { padding: 40px; text-align: center; color: var(--muted); font-size: 13px; }
+
+.status {
+  flex: none; padding: 7px 16px; font-size: 12px; color: var(--muted);
+  border-top: 1px solid var(--line); background: #0d131c;
+  display: flex; gap: 16px;
+}
+
+/* 选项卡式内容 */
+.placeholder { padding: 28px; max-width: 720px; }
+.placeholder h3 { margin: 0 0 10px; font-size: 15px; }
+.placeholder p { margin: 0 0 10px; color: #b7c6d9; font-size: 13px; }
+.muted { color: var(--muted) !important; }
+.about-list { margin: 6px 0 0; padding-left: 18px; color: #b7c6d9; font-size: 13px; }
+.about-list li { margin: 5px 0; }
+code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+
+/* 诊断 */
+#view-diagnose { padding: 16px; overflow: auto; }
+.diag-head { display: flex; align-items: center; justify-content: space-between; }
+.diag-head h3 { margin: 0; font-size: 14px; }
+.row-gap { display: flex; gap: 8px; }
+.btn {
+  height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid transparent;
+  background: var(--accent); color: #fff; font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.btn:hover { filter: brightness(1.08); }
+.btn.ghost { background: transparent; border-color: var(--line2); color: var(--text); }
+.checks { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.check {
+  display: flex; gap: 10px; align-items: center;
+  padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: #101823; font-size: 13px;
+}
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.dot.ok { background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, .15); }
+.dot.no { background: var(--danger); box-shadow: 0 0 0 3px rgba(239, 68, 68, .15); }
+.check .info { margin-left: auto; color: var(--muted); font-size: 12px; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt { margin: 20px 0 8px; font-size: 14px; }
+.log {
+  margin: 0; padding: 12px; max-height: 44vh; overflow: auto;
+  background: #0a1017; border: 1px solid var(--line); border-radius: 8px;
+  font: 11.5px/1.65 Consolas, "Cascadia Mono", monospace; color: #9fb3c8;
+  white-space: pre-wrap; word-break: break-all; user-select: text;
+}
+
+/* 右键菜单 */
+.ctx {
+  position: fixed; z-index: 50; min-width: 148px; padding: 5px;
+  background: #141d29; border: 1px solid var(--line2); border-radius: 9px;
+  box-shadow: 0 18px 40px -16px #000;
+}
+.ctx button {
+  display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+}
+.ctx button:hover { background: #1d2937; }
+.ctx button.danger { color: #ff8b8b; }
+.ctx hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--line); }
+
+/* 滚动条：桌面应用该有的细条 */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #21303f; border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: #2c3f54; background-clip: padding-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- 侧边栏 -->
+  <aside class="side">
+    <div class="brand">
+      <div class="logo">
+        <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+          <path d="M9.6 10.4a5.2 5.2 0 0 1 10-1.8 4.4 4.4 0 0 1 5.6 4.3 3.9 3.9 0 0 1-1.1 7.6H10.2a4.6 4.6 0 0 1-.6-10.1z" fill="currentColor" opacity=".95"/>
+          <path d="M16 15.4v6.2m0 0-2.4-2.4m2.4 2.4 2.4-2.4" stroke="#0b0f16" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+        </svg>
+      </div>
+      <div class="brand-txt"><b>BaiduPCS-X2</b><span id="ver">桌面版</span></div>
+    </div>
+
+    <nav id="nav">
+      <button class="nav-item active" data-view="files">
+        <span class="ico">▤</span>我的文件
+      </button>
+      <button class="nav-item" data-view="tasks"><span class="ico">⇅</span>传输任务<i class="badge" id="taskBadge" hidden>0</i></button>
+      <button class="nav-item" data-view="share"><span class="ico">⌘</span>分享</button>
+      <button class="nav-item" data-view="diagnose"><span class="ico">✚</span>诊断</button>
+      <button class="nav-item" data-view="about"><span class="ico">ⓘ</span>关于</button>
+    </nav>
+
+    <div class="quota" id="quota" hidden>
+      <div class="quota-top"><span>容量</span><span id="quotaTxt">-</span></div>
+      <div class="bar"><i id="quotaBar"></i></div>
+    </div>
+    <div class="side-foot" id="account">未登录</div>
+  </aside>
+
+  <!-- 主区 -->
+  <main class="main">
+    <header class="top">
+      <button class="icon-btn" id="btnUp" title="上一级">↑</button>
+      <button class="icon-btn" id="btnRefresh" title="刷新">⟳</button>
+      <div class="crumb" id="crumb">/</div>
+      <div class="spacer"></div>
+      <input id="search" class="search" placeholder="在当前目录筛选…" />
+      <button class="icon-btn" id="btnView" title="切换列表/图标">▦</button>
+    </header>
+
+    <!-- 我的文件 -->
+    <section class="view shown" id="view-files">
+      <div class="table-head" id="thead">
+        <span class="c-name">名称</span><span class="c-size">大小</span><span class="c-time">修改时间</span>
+      </div>
+      <div class="list" id="list"><div class="empty">正在加载…</div></div>
+      <div class="list-icon" id="grid" hidden></div>
+      <footer class="status" id="status"></footer>
+    </section>
+
+    <!-- 传输任务 -->
+    <section class="view" id="view-tasks">
+      <div class="placeholder">
+        <h3>传输任务</h3>
+        <p>新版内核已就位，上传/下载/转存执行器将在下一批次接入桥协议。</p>
+        <p class="muted">这一版先验证的是「不依赖浏览器」这件事本身：窗口、图标、前端、后端全部自持。</p>
+      </div>
+    </section>
+
+    <!-- 分享 -->
+    <section class="view" id="view-share">
+      <div class="placeholder">
+        <h3>分享与转存</h3>
+        <p>选择性转存、并发转存、会话失效自动重取，都会在新内核里以同一套方法表重建。</p>
+      </div>
+    </section>
+
+    <!-- 诊断 -->
+    <section class="view" id="view-diagnose">
+      <div class="diag-head">
+        <h3>运行自检</h3>
+        <div class="row-gap">
+          <button class="btn" id="btnCheck">重新检测</button>
+          <button class="btn ghost" id="btnCopyLog">复制日志</button>
+        </div>
+      </div>
+      <div id="checks" class="checks"></div>
+      <h3 class="mt">最近日志</h3>
+      <pre class="log" id="log"></pre>
+    </section>
+
+    <!-- 关于 -->
+    <section class="view" id="view-about">
+      <div class="placeholder">
+        <h3>BaiduPCS-X2 桌面版</h3>
+        <p>自建原生窗口 + WebView2 控件渲染的新界面，替代此前借用 Edge/Chrome <code>--app</code> 窗口的方案。</p>
+        <ul class="about-list">
+          <li>窗口、任务栏按钮图标、DPI 缩放全部由本进程管理，不再取网页 favicon</li>
+          <li>不启动任何外部浏览器进程，不读取用户浏览器的扩展、书签、登录状态</li>
+          <li>前后端同进程消息桥，无本地端口、无访问令牌、无超时兜底</li>
+          <li>业务内核来自开源项目 BaiduPCS-Go，本版署名：by 中夏</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 右键菜单 -->
+    <div class="ctx" id="ctx" hidden>
+      <button data-act="open">打开</button>
+      <button data-act="download">下载</button>
+      <hr />
+      <button data-act="rename">重命名</button>
+      <button data-act="share">分享</button>
+      <button data-act="del" class="danger">删除</button>
+    </div>
+  </main>
+</div>
+<script>
+/* BaiduPCS-X2 桌面版前端逻辑
+ *
+ * 传输层：window.chrome.webview（WebView2 的宿主对象），不是 HTTP。
+ *   - 发请求：postMessage([{id,method,params}]) 的 JSON 字符串
+ *   - 收答复/事件：addEventListener('message')，e.data 已是对象
+ * 所以这里没有 fetch、没有 token、没有 /api 前缀。
+ * 协议见后端 internal/desktop/bridge.go 顶部注释。
+ */
+
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+
+// ---------------------------------------------------------------- 桥
+
+let seq = 0;
+const waiting = new Map(); // id -> {resolve, reject, timer}
+const eventHandlers = new Map(); // event -> [fn]
+
+function call(method, params) {
+  const id = String(++seq);
+  return new Promise((resolve, reject) => {
+    // 注意：这里必须直接传对象。WebView2 对「传字符串」会做一次 JSON 编码，
+    // 宿主侧再用 GetWebMessageAsJson 拿到的是带引号的字符串，等于多包一层。
+    // 传对象后宿主拿到的就是干净的 {"id":..,"method":..}。
+    const timer = setTimeout(() => {
+      if (waiting.delete(id)) reject(new Error('调用超时：' + method));
+    }, 300000);
+    waiting.set(id, { resolve, reject, timer });
+    chrome.webview.postMessage({ id: id, method: method, params: params || {} });
+  });
+}
+
+function onEvent(name, fn) {
+  const list = eventHandlers.get(name) || [];
+  list.push(fn);
+  eventHandlers.set(name, list);
+}
+
+chrome.webview.addEventListener('message', (e) => {
+  const msg = e.data;
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.id && waiting.has(msg.id)) {
+    const { resolve, reject, timer } = waiting.get(msg.id);
+    clearTimeout(timer);
+    waiting.delete(msg.id);
+    if (msg.ok) resolve(msg.data);
+    else reject(new Error(msg.error || '未知错误'));
+    return;
+  }
+  if (msg.event) {
+    (eventHandlers.get(msg.event) || []).forEach((fn) => fn(msg.data));
+  }
+});
+
+// ---------------------------------------------------------------- 状态
+
+const S = {
+  view: 'files',
+  path: '/',
+  entries: [],
+  all: [],
+  parent: '/',
+  gridMode: false,
+  keyword: '',
+  selected: null,
+  loggedIn: false,
+};
+
+// ---------------------------------------------------------------- 工具
+
+function fmtSize(n) {
+  if (!n) return '-';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0, v = n;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return (i === 0 ? v : v.toFixed(2)) + ' ' + u[i];
+}
+
+function fileKind(name, isDir) {
+  if (isDir) return ['dir', '夹'];
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'].includes(ext)) return ['img', '图'];
+  if (['zip', 'rar', '7z', 'tar', 'gz', 'xz', 'iso'].includes(ext)) return ['zip', '包'];
+  if (['mp4', 'mkv', 'avi', 'mov', 'flv', 'wmv', 'ts'].includes(ext)) return ['vid', '影'];
+  if (['mp3', 'flac', 'wav', 'aac', 'm4a', 'ape'].includes(ext)) return ['vid', '音'];
+  return ['file', '文'];
+}
+
+function toast(text, bad) {
+  const el = document.createElement('div');
+  el.textContent = text;
+  el.style.cssText =
+    'position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99;' +
+    'padding:9px 16px;border-radius:9px;font-size:12.5px;color:#fff;' +
+    'background:' + (bad ? '#b91c1c' : '#1d4ed8') + ';box-shadow:0 10px 30px -12px #000;' +
+    'transition:opacity .3s;opacity:1';
+  document.body.appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; }, 1800);
+  setTimeout(() => el.remove(), 2200);
+}
+
+// ---------------------------------------------------------------- 视图切换
+
+function switchView(v) {
+  S.view = v;
+  document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+  document.querySelectorAll('.view').forEach((s) => s.classList.toggle('shown', s.id === 'view-' + v));
+  if (v === 'diagnose') loadDiagnose();
+}
+
+document.querySelectorAll('.nav-item').forEach((b) => {
+  b.addEventListener('click', () => switchView(b.dataset.view));
+});
+
+// ---------------------------------------------------------------- 文件列表
+
+async function loadDir(p) {
+  $('list').innerHTML = '<div class="empty">正在加载…</div>';
+  $('grid').innerHTML = '';
+  try {
+    const d = await call('fs.ls', { path: p || '/', by: 'name', order: 'asc' });
+    S.path = d.path;
+    S.parent = d.parent;
+    S.all = d.entries || [];
+    $('crumb').textContent = d.path;
+    $('btnUp').disabled = d.path === '/';
+    renderList();
+    const t = d.total || {};
+    $('status').innerHTML =
+      '<span>' + (t.dirs || 0) + ' 个文件夹</span><span>' + (t.files || 0) + ' 个文件</span><span>共 ' + (t.sizeText || '-') + '</span>';
+  } catch (err) {
+    S.all = [];
+    renderList();
+    $('list').innerHTML = '<div class="empty">' + escapeHtml(err.message) + '</div>';
+    $('status').textContent = '';
+  }
+}
+
+function escapeHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function filtered() {
+  const k = S.keyword.trim().toLowerCase();
+  if (!k) return S.all;
+  return S.all.filter((e) => e.name.toLowerCase().includes(k));
+}
+
+function renderList() {
+  const list = filtered();
+  if (!list.length) {
+    $('list').innerHTML = '<div class="empty">' + (S.keyword ? '没有匹配项' : '这个文件夹是空的') + '</div>';
+    $('grid').innerHTML = '';
+    return;
+  }
+  if (S.gridMode) {
+    $('list').innerHTML = '';
+    $('grid').innerHTML = list.map((e, i) => {
+      const [cls, tag] = fileKind(e.name, e.isDir);
+      return '<div class="card" data-i="' + i + '"><div class="big">' + iconSvg(cls) +
+        '</div><div class="nm">' + escapeHtml(e.name) + '</div></div>';
+    }).join('');
+    $('grid').querySelectorAll('.card').forEach((el) => {
+      el.addEventListener('dblclick', () => openEntry(list[+el.dataset.i]));
+      el.addEventListener('click', () => selectCard(el));
+      el.addEventListener('contextmenu', (ev) => showCtx(ev, list[+el.dataset.i]));
+    });
+    return;
+  }
+  $('grid').innerHTML = '';
+  $('list').innerHTML = list.map((e, i) => {
+    const [cls] = fileKind(e.name, e.isDir);
+    return '<div class="row" data-i="' + i + '">' +
+      '<div class="c-name"><i class="ft ' + cls + '">' + fileKind(e.name, e.isDir)[1] + '</i>' +
+      '<span class="t">' + escapeHtml(e.name) + '</span></div>' +
+      '<div class="c-size">' + escapeHtml(e.sizeText || '-') + '</div>' +
+      '<div class="c-time">' + escapeHtml(e.mtimeText || '') + '</div></div>';
+  }).join('');
+  $('list').querySelectorAll('.row').forEach((el) => {
+    el.addEventListener('dblclick', () => openEntry(list[+el.dataset.i]));
+    el.addEventListener('click', () => selectRow(el));
+    el.addEventListener('contextmenu', (ev) => showCtx(ev, list[+el.dataset.i]));
+  });
+}
+
+function iconSvg(cls) {
+  const c = { dir: '#facc15', img: '#22d3ee', zip: '#c084fc', vid: '#f472b6', file: '#7fb0ff' }[cls] || '#7fb0ff';
+  if (cls === 'dir') {
+    return '<svg viewBox="0 0 24 24" width="26" height="26" fill="' + c + '">' +
+      '<path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h3.2c.6 0 1.2.25 1.7.7l1 1c.2.2.5.3.8.3h6.3A2.5 2.5 0 0 1 21 8.5v9A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>';
+  }
+  return '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="' + c + '" stroke-width="1.6">' +
+    '<path d="M6 3.5h7l5 5V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z"/><path d="M13 3.5V9h5"/></svg>';
+}
+
+function selectRow(el) {
+  $('list').querySelectorAll('.row.sel').forEach((x) => x.classList.remove('sel'));
+  el.classList.add('sel');
+  const list = filtered();
+  S.selected = list[+el.dataset.i];
+  $('status').dataset.sel = S.selected.name;
+}
+
+function selectCard(el) {
+  $('grid').querySelectorAll('.card.sel').forEach((x) => x.classList.remove('sel'));
+  el.classList.add('sel');
+  S.selected = filtered()[+el.dataset.i];
+}
+
+function openEntry(e) {
+  if (!e) return;
+  if (e.isDir) loadDir(e.path);
+  else toast('文件操作在下一批次接入：' + e.name);
+}
+
+$('btnUp').addEventListener('click', () => { if (S.parent && S.path !== '/') loadDir(S.parent); });
+$('btnRefresh').addEventListener('click', () => loadDir(S.path));
+$('btnView').addEventListener('click', () => {
+  S.gridMode = !S.gridMode;
+  $('btnView').textContent = S.gridMode ? '▤' : '▦';
+  $('thead').style.display = S.gridMode ? 'none' : '';
+  $('list').hidden = S.gridMode;
+  $('grid').hidden = !S.gridMode;
+  renderList();
+});
+$('search').addEventListener('input', (e) => { S.keyword = e.target.value; renderList(); });
+
+// ---------------------------------------------------------------- 右键菜单
+
+function showCtx(ev, entry) {
+  ev.preventDefault();
+  if (!entry) return;
+  S.selected = entry;
+  const m = $('ctx');
+  m.hidden = false;
+  m.style.left = Math.min(ev.clientX, window.innerWidth - 170) + 'px';
+  m.style.top = Math.min(ev.clientY, window.innerHeight - 200) + 'px';
+}
+
+document.addEventListener('click', () => { $('ctx').hidden = true; });
+$('ctx').addEventListener('click', (ev) => {
+  const act = ev.target.dataset && ev.target.dataset.act;
+  if (!act || !S.selected) return;
+  $('ctx').hidden = true;
+  if (act === 'open') openEntry(S.selected);
+  else toast('该功能在下一批次接入：' + act);
+});
+
+// ---------------------------------------------------------------- 账号 / 配额
+
+async function loadAccount() {
+  try {
+    const st = await call('account.state');
+    S.loggedIn = !!st.loggedIn;
+    const u = st.user;
+    $('account').textContent = S.loggedIn ? (u && u.name ? u.name : '已登录') : '未登录';
+    if (S.loggedIn) {
+      const q = await call('account.quota');
+      $('quota').hidden = false;
+      $('quotaTxt').textContent = q.usedText + ' / ' + q.totalText;
+      $('quotaBar').style.width = Math.min(100, q.ratio) + '%';
+    } else {
+      $('quota').hidden = true;
+    }
+  } catch (err) {
+    $('account').textContent = '状态读取失败';
+  }
+}
+
+// ---------------------------------------------------------------- 诊断页
+
+async function loadDiagnose() {
+  try {
+    const r = await call('selfcheck');
+    $('checks').innerHTML = (r.items || []).map((it) =>
+      '<div class="check"><i class="dot ' + (it.ok ? 'ok' : 'no') + '"></i>' +
+      '<span>' + escapeHtml(it.name) + '</span>' +
+      '<span class="info" title="' + escapeHtml(it.info) + '">' + escapeHtml(it.info) + '</span></div>').join('');
+  } catch (err) {
+    $('checks').innerHTML = '<div class="check"><i class="dot no"></i><span>自检失败</span>' +
+      '<span class="info">' + escapeHtml(err.message) + '</span></div>';
+  }
+  try {
+    const l = await call('log.tail', { lines: 300 });
+    $('log').textContent = (l.lines || []).join('\n') || '（暂无日志）';
+  } catch (err) {
+    $('log').textContent = '读取日志失败：' + err.message;
+  }
+}
+
+$('btnCheck').addEventListener('click', loadDiagnose);
+$('btnCopyLog').addEventListener('click', async () => {
+  const text = $('log').textContent || '';
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('日志已复制');
+  } catch (e) {
+    // 剪贴板权限被拒时退回选中文本，用户可 Ctrl+C
+    const r = document.createRange();
+    r.selectNodeContents($('log'));
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+    toast('已选中日志，按 Ctrl+C 复制');
+  }
+});
+
+// ---------------------------------------------------------------- 启动
+
+async function boot() {
+  try {
+    const info = await call('app.info');
+    $('ver').textContent = 'v' + (info.version || '?');
+    document.title = 'BaiduPCS-X2  ' + (info.version || '');
+  } catch (e) {
+    $('ver').textContent = '桌面版';
+  }
+  await loadAccount();
+  await loadDir('/');
+}
+
+boot();
+
+</script>
+</body>
+</html>

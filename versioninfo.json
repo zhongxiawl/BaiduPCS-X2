@@ -1,15 +1,15 @@
 {
     "FixedFileInfo": {
         "FileVersion": {
-            "Major": 4,
-            "Minor": 5,
-            "Patch": 3,
+            "Major": 5,
+            "Minor": 0,
+            "Patch": 0,
             "Build": 0
         },
         "ProductVersion": {
-            "Major": 4,
-            "Minor": 5,
-            "Patch": 3,
+            "Major": 5,
+            "Minor": 0,
+            "Patch": 0,
             "Build": 0
         },
         "FileFlagsMask": "3f",
@@ -22,14 +22,14 @@
         "Comments": "基于 qjfoidnh/BaiduPCS-Go 的 Windows 桌面 GUI 二次开发版",
         "CompanyName": "BaiduPCS-X2 by 中夏",
         "FileDescription": "BaiduPCS-X2 百度网盘客户端（GUI 版）",
-        "FileVersion": "4.5.3.0",
+        "FileVersion": "5.0.0.0",
         "InternalName": "BaiduPCS-X2",
         "LegalCopyright": "上游 © 2018-2026 qjfoidnh；GUI 二次开发 by 中夏",
         "LegalTrademarks": "",
         "OriginalFilename": "BaiduPCS-X2.exe",
         "PrivateBuild": "",
         "ProductName": "BaiduPCS-X2",
-        "ProductVersion": "4.5.3.0",
+        "ProductVersion": "5.0.0.0",
         "SpecialBuild": ""
     },
     "VarFileInfo": {
