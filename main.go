@@ -57,7 +57,7 @@ const (
 
 var (
 	// Version 版本号
-	Version = "v5.0.0-desktop"
+	Version = "v5.0.1-desktop"
 
 	historyFilePath = filepath.Join(pcsconfig.GetConfigDir(), "pcs_command_history.txt")
 	// defaultMode 链接期可覆盖：""（默认，旧界面）或 "desktop"（新内核）。
@@ -98,6 +98,7 @@ func init() {
 // 平台无关：非 Windows 平台由 desktop.Run 直接返回「不支持」，
 // 这样同一份源码在 Linux 上也能编译与跑单测。
 func runDesktop(version string) error {
+	desktop.BootLog("runDesktop 进入")
 	cfgDir := pcsconfig.GetConfigDir()
 	logPath := filepath.Join(cfgDir, "desktop.log")
 	desktop.SetMeta(desktop.Meta{
@@ -107,6 +108,12 @@ func runDesktop(version string) error {
 	})
 	// 注册桥方法（本轮批次：自检 / 账号 / 配额 / 目录列表 / 日志）
 	desktop.RegisterAll(desktop.GetBridge())
+	desktop.BootLog("桥方法已注册：%v", desktop.GetBridge().Methods())
+	defer func() {
+		if r := recover(); r != nil {
+			desktop.ReportFatal("桌面内核崩溃", fmt.Errorf("%v", r))
+		}
+	}()
 	return desktop.Run(desktop.Options{
 		Version:   version,
 		ConfigDir: cfgDir,
@@ -115,6 +122,21 @@ func runDesktop(version string) error {
 }
 
 func main() {
+	// ---- 启动诊断链的第 0 步：在任何初始化之前留痕 ----
+	// 这个程序是 console 子系统（为了保留命令行用法），双击时黑框一闪就没，
+	// 出问题时用户什么都看不到。所以先决定「要不要藏黑框」，再把 stderr 落盘，
+	// 之后无论哪一步 panic，堆栈都会进 desktop.log。
+	desktop.RedirectStderr(desktop.BootLogPath())
+	desktop.BootLog("=== 进程启动 === argv=%q defaultMode=%q", os.Args[1:], defaultMode)
+	desktop.HideConsoleIfGuiLaunch(os.Args)
+
+	// 兜底：main goroutine 里任何未捕获的 panic 都写日志并弹窗，而不是静默退出。
+	defer func() {
+		if r := recover(); r != nil {
+			desktop.ReportFatal("启动失败（panic）", fmt.Errorf("%v", r))
+		}
+	}()
+
 	defer pcsconfig.Config.Close()
 
 	app := cli.NewApp()

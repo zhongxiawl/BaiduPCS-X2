@@ -23,7 +23,13 @@ func initDesktopLogger(p string) {
 	if err != nil {
 		return
 	}
-	log.SetOutput(io.MultiWriter(f, os.Stderr))
+	// 如果 stderr 已经被重定向到同一个日志文件（双击启动的路径就是如此），
+	// 就不能再 MultiWriter，否则每行会写两遍。
+	if stderrFile != nil {
+		log.SetOutput(f)
+	} else {
+		log.SetOutput(io.MultiWriter(f, os.Stderr))
+	}
 }
 
 func logInfo(format string, args ...any) { log.Printf("[INFO] "+format, args...) }

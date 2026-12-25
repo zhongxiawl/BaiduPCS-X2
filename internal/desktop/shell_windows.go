@@ -75,6 +75,16 @@ func Run(opts Options) error {
 	com.Initialize()
 	defer com.Uninitialize()
 
+	// 3b) 必须建一个 scope。go-com 的 AddToScope 在「没有当前 scope」时是直接
+	//     log.Panic("no current scope")——而 wv2 的 NewXxxHandlerByFunc(fn, true)
+	//     第二个参数正是 scoped=true，会立刻往 scope 里登记。
+	//     缺这一步的表现就是：窗口都建好了，刚进 WebView2 初始化进程就没了，
+	//     一句提示都没有。（v5.0.0 闪退的真实原因）
+	//     scope 是 goroutine-local 的，而消息循环与全部 COM 回调都在主 goroutine，
+	//     所以一个全局 scope 就够；进程退出时统一 Leave 释放。
+	scope := com.NewScope()
+	defer scope.Leave()
+
 	// 4) 建窗
 	if err := createWindow(opts.Version); err != nil {
 		fatalBox("创建窗口失败", err)
@@ -93,33 +103,56 @@ func Run(opts Options) error {
 }
 
 // prepareLoader 释放并预加载 WebView2Loader.dll。
+//
+// 落点优先 exe 同目录：Windows 加载 DLL 时第一站就是 exe 所在目录，
+// 放这里最不容易出意外（用户把 exe 单独拷走也能跑）。
+// 目录只读（装在 Program Files、或被杀软锁住）时退回配置目录，
+// 再用绝对路径预加载一次——Windows 对已加载的同名模块直接复用，
+// 之后 Go 侧按名字加载必然命中。
 func prepareLoader(cfgDir string) error {
-	// loaderBlob 由 rtloader_*.go 按架构提供（见那三个文件的说明）
 	blob := loaderBlob
-	dir := filepath.Join(cfgDir, "rt")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+	candidates := make([]string, 0, 2)
+	// 用户自己往 exe 目录放了一份（绿色版常见做法）就尊重它，不再另写一份
+	if exe, err := os.Executable(); err == nil {
+		p := filepath.Join(filepath.Dir(exe), "WebView2Loader.dll")
+		if _, err := os.Stat(p); err == nil {
+			candidates = append(candidates, p)
+		}
 	}
-	dll := filepath.Join(dir, "WebView2Loader.dll")
-	if fi, err := os.Stat(dll); err == nil && fi.Size() == int64(len(blob)) {
-		logInfo("加载器已存在，跳过释放")
-	} else if err := os.WriteFile(dll, blob, 0o644); err != nil {
-		return err
-	} else {
-		logInfo("已释放加载器 %s（%d 字节）", dll, len(blob))
-	}
+	// 默认落点：配置目录。不放 exe 目录，避免在用户桌面/下载夹里凭空多出一个 DLL
+	candidates = append(candidates, filepath.Join(cfgDir, "rt", "WebView2Loader.dll"))
 
-	p, err := syscall.UTF16PtrFromString(dll)
-	if err != nil {
-		return err
+	var lastErr error
+	for _, dll := range candidates {
+		if err := os.MkdirAll(filepath.Dir(dll), 0o755); err != nil {
+			lastErr = err
+			continue
+		}
+		if fi, err := os.Stat(dll); err != nil || fi.Size() != int64(len(blob)) {
+			if err := os.WriteFile(dll, blob, 0o644); err != nil {
+				lastErr = err
+				continue
+			}
+			bootLog("已释放加载器 %s（%d 字节）", dll, len(blob))
+		}
+		p, err := syscall.UTF16PtrFromString(dll)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		loadLib := syscall.NewLazyDLL("kernel32.dll").NewProc("LoadLibraryW")
+		h, _, loadErr := loadLib.Call(uintptr(unsafe.Pointer(p)))
+		if h == 0 {
+			lastErr = fmt.Errorf("LoadLibrary(%s) 失败：%v", dll, loadErr)
+			continue
+		}
+		bootLog("加载器已就绪：%s", dll)
+		return nil
 	}
-	loadLib := syscall.NewLazyDLL("kernel32.dll").NewProc("LoadLibraryW")
-	h, _, lastErr := loadLib.Call(uintptr(unsafe.Pointer(p)))
-	if h == 0 {
-		return fmt.Errorf("LoadLibrary 失败：%v", lastErr)
+	if lastErr == nil {
+		lastErr = errors.New("找不到可写位置释放 WebView2Loader.dll")
 	}
-	logInfo("加载器已预加载")
-	return nil
+	return lastErr
 }
 
 // createWindow 注册窗口类并创建主窗口。
@@ -189,6 +222,13 @@ func loadIcon(hInst win32.HINSTANCE, size int32) win32.HICON {
 
 // wndProc 窗口过程。全部消息都在 UI 线程，是唯一能安全操作 WebView2 的地方。
 func wndProc(hwnd win32.HWND, msg uint32, wParam win32.WPARAM, lParam win32.LPARAM) win32.LRESULT {
+	// 从 Windows 进到 Go 的回调里一旦 panic，没有任何上层能接住，进程会直接消失。
+	// 这里兜住并落盘，至少留下是哪条消息出的问题。
+	defer func() {
+		if r := recover(); r != nil {
+			bootLog("窗口过程 panic：msg=0x%x err=%v", msg, r)
+		}
+	}()
 	switch msg {
 	case win32.WM_SIZE:
 		if gCtrl != nil {
@@ -242,7 +282,16 @@ func runQueue() {
 
 // startWebView 初始化 WebView2。环境创建是异步的，所以这里用回调链：
 // 环境就绪 → 建控制器 → 配置设置 → 注册消息与导航回调 → 灌入前端 → 显示窗口。
-func startWebView(opts Options) error {
+func startWebView(opts Options) (err error) {
+	// 三方 COM 绑定里有若干处是 log.Panic 而不是返回错误（例如缺 scope）。
+	// 这里统一兜成 error，交给上层弹窗，用户至少能看到原因。
+	defer func() {
+		if r := recover(); r != nil {
+			bootLog("初始化 WebView2 时 panic：%v", r)
+			err = fmt.Errorf("初始化 WebView2 时崩溃：%v", r)
+		}
+	}()
+
 	// 没装运行时就别往下走，给一句人能看懂的话
 	if v := WebView2Version(); v == "" {
 		return errors.New("这台电脑没有 WebView2 运行时：Win11 自带，Win10 请安装新版 Microsoft Edge 后重试")
@@ -386,8 +435,18 @@ func msgLoop() {
 
 // WebView2Version 返回本机 WebView2 运行时版本；未安装时为空串。
 func WebView2Version() string {
+	// LazyProc.Addr() 在找不到 DLL 时是 panic 而不是返回错误，这里必须自己兜住，
+	// 否则「没装运行时」会被表现成进程直接消失。
 	var v string
-	wv2.GetAvailableCoreWebView2BrowserVersionString("", &v)
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				bootLog("读取 WebView2 版本时 panic：%v", r)
+				v = ""
+			}
+		}()
+		wv2.GetAvailableCoreWebView2BrowserVersionString("", &v)
+	}()
 	return v
 }
 
@@ -399,5 +458,5 @@ func fatalBox(title string, err error) {
 	if meta.LogPath != "" {
 		text += "\r\n\r\n详细日志：" + meta.LogPath
 	}
-	win32.MessageBoxW(0, win32.StrToPwstr(text), win32.StrToPwstr("BaiduPCS-X2"), win32.MB_OK|win32.MB_ICONERROR)
+	showFatal(title, text)
 }
