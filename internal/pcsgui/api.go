@@ -301,9 +301,7 @@ func (s *Server) apiState(w http.ResponseWriter, _ *http.Request) {
 	}
 	accounts := make([]accountInfo, 0, len(snap.Accounts))
 	for _, a := range snap.Accounts {
-		accounts = append(accounts, accountInfo{
-			UID: a.UID, Name: a.Name, Active: a.Active, Workdir: a.Workdir, SaveDir: a.SaveDir,
-		})
+		accounts = append(accounts, accountInfo(a))
 	}
 	state["accounts"] = accounts
 	ok(w, state)
@@ -530,7 +528,7 @@ func (s *Server) loginWithCookies(cookies, bduss, ptoken, stoken string) (*pcsco
 	switch {
 	case cookies != "":
 		if !strings.Contains(cookies, "BDUSS=") {
-			return nil, errors.New("Cookie 中缺少 BDUSS 字段，请从已登录的 pan.baidu.com 页面复制完整的 Cookie 请求头")
+			return nil, errors.New("cookie 中缺少 BDUSS 字段，请从已登录的 pan.baidu.com 页面复制完整的 Cookie 请求头")
 		}
 		if !strings.HasSuffix(cookies, ";") {
 			cookies += ";" // 上游用正则 BDUSS=(.+?); 提取，必须带分号结尾
@@ -611,6 +609,9 @@ func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	s.refreshConfig()
 	s.lsCache.invalidate()
+	// 分享解析会话里缓存了 bdstoken / 分享页 cookie，属于账号维度；
+	// 退出账号后必须清掉，否则下一次转存会拿旧账号的会话去请求。
+	s.shares.clear()
 	s.bus.publish("state", nil)
 	logInfo("退出帐号: %s", u.Name)
 	ok(w, map[string]any{"name": u.Name})
@@ -637,6 +638,9 @@ func (s *Server) apiSu(w http.ResponseWriter, r *http.Request) {
 	}
 	s.refreshConfig()
 	s.lsCache.invalidate()
+	// 同上：切号后旧账号的分享会话（bdstoken / cookie）不能继续用，
+	// 否则会把分享转到上一个账号名下或直接被服务端判为非法。
+	s.shares.clear()
 	s.bus.publish("state", nil)
 	logInfo("切换帐号: %s (UID %d)", u.Name, u.UID)
 	ok(w, map[string]any{"uid": u.UID, "name": u.Name})
@@ -1456,10 +1460,20 @@ func (s *Server) apiPick(w http.ResponseWriter, r *http.Request) {
 // apiUploadStage 浏览器拖拽文件先暂存到本地配置目录 gui_stage/<时间戳>/，
 // 再把得到的本地路径交给现有上传流程（浏览器 File 对象拿不到本机绝对路径）。
 func (s *Server) apiUploadStage(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseMultipartForm(512 << 20); err != nil {
+	// maxMemory 只决定"多少字节留在内存、超出部分落到系统临时文件"，不是总量上限：
+	// 原来传 512MB 意味着一个 300MB 文件整段读进内存，多文件拖拽直接顶爆堆。
+	// 压到 8MB 后所有文件都走临时文件，峰值内存与文件大小解耦。
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
 		fail(w, fmt.Errorf("文件过大或解析失败: %v", err))
 		return
 	}
+	// multipart 临时文件不会随请求结束自动删除，必须显式清理，否则每次拖拽都会在
+	// 系统临时目录留下一整份副本（GB 级文件反复拖拽会把磁盘吃满）。
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
 	base := filepath.Join(pcsconfig.GetConfigDir(), "gui_stage", fmt.Sprintf("%d", time.Now().UnixNano()))
 	if err := os.MkdirAll(base, 0o700); err != nil {
 		fail(w, err)

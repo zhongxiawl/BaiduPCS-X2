@@ -289,6 +289,17 @@ func isFloodErrno(errno int64) bool {
 	return false
 }
 
+// isSessionStaleErrno 判断错误码是否指向「分享会话已失效」而非限流：
+// -9（文件/目录不存在，常见于会话指向的分享已取消）、105（参数/关联非法）、
+// 118（签名校验失败）、-33（bdstoken 无效）。命中时丢弃缓存会话以便重建。
+func isSessionStaleErrno(errno int64) bool {
+	switch errno {
+	case -9, 105, 118, -33:
+		return true
+	}
+	return false
+}
+
 // transferShare 执行转存。返回服务端给的保存结果描述。
 //
 // 限流处理：命中可退避错误码时按 8s → 16s → 32s 冷却重试，最多 3 次；
@@ -355,6 +366,13 @@ func (s *Server) transferShare(ctx context.Context, sess *shareSession, spec tra
 		}
 		// 同名 / 超上限 / 提取码类错误：重试无意义，直接返回
 		errno, _ := strconv.ParseInt(resp["errno"], 10, 64)
+		// 会话可能已失效（bdstoken / sign 过期、分享被取消）：丢掉缓存会话，
+		// 下一次请求会重新拉分享页重建，避免 10 分钟 TTL 内反复用坏会话重试。
+		if isSessionStaleErrno(errno) {
+			s.shares.drop(sess.key)
+			logf("分享会话可能已失效（errno %d），已丢弃缓存，请重试", errno)
+			return "", errors.New(lastMsg)
+		}
 		if !isFloodErrno(errno) || attempt == floodRetryMax {
 			return "", errors.New(lastMsg)
 		}

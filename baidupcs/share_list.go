@@ -2,7 +2,7 @@ package baidupcs
 
 import (
 	"fmt"
-	"io/ioutil"
+	"io"
 	"net/http"
 
 	"github.com/qjfoidnh/BaiduPCS-Go/requester"
@@ -41,7 +41,7 @@ func (pcs *BaiduPCS) ListShareDir(listURL string) (entries []ShareEntry, errno i
 	}
 	defer dataReadCloser.Close()
 
-	body, readErr := ioutil.ReadAll(dataReadCloser)
+	body, readErr := io.ReadAll(dataReadCloser)
 	if readErr != nil {
 		return nil, -2, "读取分享目录响应失败: " + readErr.Error()
 	}

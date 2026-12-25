@@ -5,7 +5,7 @@ import (
 	"github.com/qjfoidnh/BaiduPCS-Go/pcsutil"
 	"github.com/qjfoidnh/BaiduPCS-Go/requester"
 	"github.com/tidwall/gjson"
-	"io/ioutil"
+	"io"
 	"net/http"
 	"net/url"
 	"path"
@@ -18,9 +18,9 @@ import (
 type (
 	// ShareOption 分享可选项
 	TransferOption struct {
-		Download bool // 是否直接开始下载
-		Collect  bool // 多文件整合
-		Rname    bool // 随机改文件名
+		Download bool   // 是否直接开始下载
+		Collect  bool   // 多文件整合
+		Rname    bool   // 随机改文件名
 		FsID     string // 指定fs_id转存
 	}
 )
@@ -51,7 +51,7 @@ func (pcs *BaiduPCS) ExtractShareInfo(shareURL, shardID, shareUK, bdstoken strin
 		return
 	}
 	defer dataReadCloser.Close()
-	body, _ := ioutil.ReadAll(dataReadCloser)
+	body, _ := io.ReadAll(dataReadCloser)
 	errno := gjson.Get(string(body), `errno`).Int()
 	if errno != 0 {
 		res["ErrMsg"] = fmt.Sprintf("未知错误, 错误码%d", errno)
@@ -103,7 +103,7 @@ func (pcs *BaiduPCS) PostShareQuery(url string, referer string, data map[string]
 		return
 	}
 	defer dataReadCloser.Close()
-	body, _ := ioutil.ReadAll(dataReadCloser)
+	body, _ := io.ReadAll(dataReadCloser)
 	errno := gjson.Get(string(body), `errno`).Int()
 	if errno != 0 {
 		res["ErrMsg"] = fmt.Sprintf("未知错误, 错误码%d", errno)
@@ -135,7 +135,7 @@ func (pcs *BaiduPCS) AccessSharePage(featurestr string, first bool) (tokens map[
 		return
 	}
 	defer dataReadCloser.Close()
-	body, _ := ioutil.ReadAll(dataReadCloser)
+	body, _ := io.ReadAll(dataReadCloser)
 	notFoundFlag := strings.Contains(string(body), "platform-non-found")
 	errorPageTitle := strings.Contains(string(body), "error-404")
 	if errorPageTitle {
@@ -181,7 +181,7 @@ func (pcs *BaiduPCS) GenerateRequestQuery(mode string, params map[string]string)
 		return
 	}
 	defer dataReadCloser.Close()
-	body, err := ioutil.ReadAll(dataReadCloser)
+	body, err := io.ReadAll(dataReadCloser)
 	if err != nil {
 		res["ErrNo"] = "-1"
 		res["ErrMsg"] = "未知错误"
@@ -216,7 +216,7 @@ func (pcs *BaiduPCS) GenerateRequestQuery(mode string, params map[string]string)
 				res["ErrMsg"] = fmt.Sprintf("未知错误, 错误代码%d", _errno)
 			}
 		} else if mode == "POST" && errno == 4 {
-			res["ErrMsg"] = fmt.Sprintf("文件重复")
+			res["ErrMsg"] = "文件重复"
 		}
 		return
 	}
@@ -267,12 +267,6 @@ func (pcs *BaiduPCS) SuperTransfer(params map[string]string, limit string) {
 	//	return
 	//}
 	//defer dataReadCloser.Close()
-	//body, err := ioutil.ReadAll(dataReadCloser)
+	//body, err := io.ReadAll(dataReadCloser)
 	//res["ErrNo"] = "-1"
-	//if err != nil {
-	//	res["ErrMsg"] = "未知错误"
-	//	return
-	//}
-	return
-
 }

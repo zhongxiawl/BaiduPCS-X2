@@ -115,9 +115,9 @@ var (
 	procAddClipListener    = trayUser32.NewProc("AddClipboardFormatListener")
 	procRemoveClipListener = trayUser32.NewProc("RemoveClipboardFormatListener")
 	// 托盘图标按 DPI 选帧用：GetDC/GetDeviceCaps/ReleaseDC 取系统 DPI（LOGPIXELSY）
-	procTrayGetDC          = trayUser32.NewProc("GetDC")
-	procTrayReleaseDC      = trayUser32.NewProc("ReleaseDC")
-	procTrayGetDeviceCaps  = gdi32.NewProc("GetDeviceCaps")
+	procTrayGetDC         = trayUser32.NewProc("GetDC")
+	procTrayReleaseDC     = trayUser32.NewProc("ReleaseDC")
+	procTrayGetDeviceCaps = gdi32.NewProc("GetDeviceCaps")
 )
 
 // ---- Win32 结构体（内存布局必须与 C 版一致，字段顺序/类型不要随意调整）----

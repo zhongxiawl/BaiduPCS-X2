@@ -96,6 +96,10 @@ func readClipboardText() string { return "" }
 // 非 Windows 平台无对应 Win32 监听，留空变量保证编译链接一致。
 var onClipboardChange func()
 
+// 非 Windows 平台没有任何地方调用该回调（剪贴板监听只在 Windows 托盘窗口里注册），
+// 这里显式引用一次，避免「声明未使用」的静态检查告警干扰真实问题排查。
+var _ = onClipboardChange
+
 // StartTray 非 Windows 桩：不提供托盘，返回 false。
 func StartTray(_ TrayHandlers) bool { return false }
 

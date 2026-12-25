@@ -185,14 +185,39 @@ func Run(opts Options) error {
 	s.tasks.setBus(s.bus)
 	// 转存改走进程内执行器：不再为每次转存 fork 子进程，省掉冷启动与连接重建。
 	s.tasks.transferExec = s.execTransfer
+	// 并发上限与自动重试次数统一从只读快照取：原先在调度热路径上直接读上游全局
+	// pcsconfig.Config，一旦用户此时在设置页保存配置（写同一结构体）就是数据竞争。
+	s.tasks.capFn = func(kind string) int {
+		snap := s.snapshot()
+		switch kind {
+		case "download":
+			if snap.MaxDownloadLoad >= 1 {
+				return snap.MaxDownloadLoad
+			}
+		case "upload":
+			if snap.MaxUploadLoad >= 1 {
+				return snap.MaxUploadLoad
+			}
+		case "transfer":
+			if snap.MaxTransferLoad >= 1 {
+				return snap.MaxTransferLoad
+			}
+			return 3
+		}
+		return 1
+	}
+	s.tasks.retryFn = func() int { return s.snapshot().GuiAutoRetry }
 	s.refreshConfig() // 构建 GUI 配置只读快照
 	pruneStage()      // 清理上次遗留的拖拽暂存目录
 	s.lastReq.Store(time.Now().UnixNano())
 	s.srv = &http.Server{
 		Handler:           s.routes(),
 		ReadHeaderTimeout: 15 * time.Second,
-		ReadTimeout:       15 * time.Second, // 短接口兜底，避免慢请求挂住 goroutine；SSE 为 GET 空 body，不受影响
-		IdleTimeout:       120 * time.Second,
+		// 不设 ReadTimeout：它覆盖"读到完整请求体"的整段耗时，拖拽上传大文件
+		// （/api/upload/stage 走 multipart，几百 MB 到几 GB）必然超过任何固定值，
+		// 会被服务端中途掐断连接，前端只看到"暂存失败"。
+		// 请求体读取的耗时上限改由按路径分档的 TimeoutHandler 约束（见 routes）。
+		IdleTimeout: 120 * time.Second,
 	}
 
 	url := fmt.Sprintf("http://127.0.0.1:%d/?k=%s", port, s.token)
@@ -460,10 +485,22 @@ func (s *Server) routes() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
+		// 禁止目录列举：http.FileServer 对空路径（即 /assets/ 本身）与以 / 结尾的
+		// 子目录都会输出整目录文件清单，这里统一 404。
+		// 注意 StripPrefix 已把 "/assets/" 削成 ""，所以空串也要判。
+		if r.URL.Path == "" || strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
 		w.Header().Set("Cache-Control", "no-cache")
 		fileServer.ServeHTTP(w, r)
 	})))
 	mux.HandleFunc("/api/", s.handleAPI)
+
+	// 请求处理超时分两档：普通接口 30 秒兜底；上传暂存 / 配置导入给 30 分钟。
+	// 统一用 30 秒会把大文件上传半路掐死（TimeoutHandler 到点即写超时响应并丢弃后续）。
+	fastHandler := http.TimeoutHandler(mux, 30*time.Second, "请求处理超时")
+	slowHandler := http.TimeoutHandler(mux, 30*time.Minute, "请求处理超时")
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 防 DNS rebinding：只接受本机 Host
@@ -486,12 +523,16 @@ func (s *Server) routes() http.Handler {
 		w.Header().Set("Content-Security-Policy",
 			"default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'")
 
-		// SSE 长连接不能加超时（响应流式持续写入）；其余短接口包一层 30s 超时兜底
-		if r.URL.Path == "/api/events" {
+		// SSE 长连接不能加超时（响应流式持续写入），直通；
+		// 大包上传 / 配置导入走长超时，其余短接口走 30 秒兜底。
+		switch r.URL.Path {
+		case "/api/events":
 			mux.ServeHTTP(w, r)
-			return
+		case "/api/upload/stage", "/api/config/import":
+			slowHandler.ServeHTTP(w, r)
+		default:
+			fastHandler.ServeHTTP(w, r)
 		}
-		http.TimeoutHandler(mux, 30*time.Second, "请求处理超时").ServeHTTP(w, r)
 	})
 }
 

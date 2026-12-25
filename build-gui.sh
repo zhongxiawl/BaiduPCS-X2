@@ -13,5 +13,5 @@ go vet ./internal/pcsgui/ ./internal/pcsconfig/
 go test -count=1 ./internal/pcsgui/ ./internal/pcsconfig/
 # 竞态检测需 CGO/gcc，可在开发机手动执行：go test -race -count=1 ./internal/pcsgui/ ./internal/pcsconfig/
 
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.Version=v4.5.1-gui-by中夏" -o "dist/BaiduPCS-X2.exe" .
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -X main.Version=v4.5.3-gui-by中夏" -o "dist/BaiduPCS-X2.exe" .
 echo "[完成] 已生成 dist/BaiduPCS-X2.exe"

@@ -262,9 +262,13 @@ func (c *cdpClient) failPending(err error) {
 	c.pendMu.Unlock()
 }
 
-// readFrame 读取一个完整帧（含 continuation 分片重组）
+// readFrame 读取一个完整帧（含 continuation 分片重组）。
+// 返回的 opcode 是**首帧**的 opcode：分片消息的后续帧 opcode 为 0，
+// 若返回最后一帧的 opcode，分片文本消息会被误判成 0x0（原来就是这个问题，
+// 靠调用方把 0x0 与 0x1 同等看待才没出事）。
 func readFrame(r *bufio.Reader) (opcode byte, payload []byte, err error) {
 	var buf bytes.Buffer
+	first := -1 // 首帧 opcode，未读到首帧时为 -1
 	for {
 		var h [2]byte
 		if _, err = io.ReadFull(r, h[:]); err != nil {
@@ -272,6 +276,9 @@ func readFrame(r *bufio.Reader) (opcode byte, payload []byte, err error) {
 		}
 		fin := h[0]&0x80 != 0
 		op := h[0] & 0x0f
+		if first < 0 {
+			first = int(op)
+		}
 		masked := h[1]&0x80 != 0
 		length := int(h[1] & 0x7f)
 		switch length {
@@ -308,10 +315,9 @@ func readFrame(r *bufio.Reader) (opcode byte, payload []byte, err error) {
 		}
 		buf.Write(p)
 		if fin {
-			return op, buf.Bytes(), nil
+			return byte(first), buf.Bytes(), nil
 		}
-		// 分片：继续读下一个 continuation 帧
-		opcode = op
+		// 分片：继续读下一个 continuation 帧（opcode 已记录在 first，不再覆盖）
 	}
 }
 

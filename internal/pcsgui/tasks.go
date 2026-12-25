@@ -174,6 +174,13 @@ type TaskManager struct {
 	// 为 nil 时（如单元测试）转存任务退回 fork 子进程的老路径。
 	transferExec func(t *Task, spec transferSpec) error
 
+	// capFn 各类任务的并发上限取值函数，由 Server 注入「读配置只读快照」实现；
+	// 为 nil 时退回 kindCap（直接读上游全局配置，仅测试/无 Server 场景使用）。
+	capFn func(kind string) int
+
+	// retryFn 自动重试次数取值函数，同样由 Server 注入快照读取实现。
+	retryFn func() int
+
 	// 持久化防抖（P0-3）：状态变更只置脏，1s 内合并落盘一次；退出时强制同步落盘。
 	persistTimer *time.Timer
 	persistDirty bool
@@ -236,7 +243,8 @@ func (m *TaskManager) flushPersist() {
 // FlushPersist 强制把待落盘的任务状态写盘（程序退出清理前调用）。
 func (m *TaskManager) FlushPersist() { m.flushPersist() }
 
-// kindCap 某类任务允许同时运行的数量（读取当前配置）
+// kindCap 某类任务允许同时运行的数量（默认实现：直接读上游全局配置）。
+// 运行期由 TaskManager.capFn 提供读只读快照的版本，避免与「保存配置」并发读写同一结构体。
 func kindCap(kind string) int {
 	cfg := pcsconfig.Config
 	switch kind {
@@ -258,6 +266,15 @@ func kindCap(kind string) int {
 		return 3
 	}
 	return 1
+}
+
+// capOf 取某类任务的并发上限：优先用 Server 注入的快照读取实现，
+// 避免在任务调度热路径上直接遍历上游全局配置（与保存配置并发会构成数据竞争）。
+func (m *TaskManager) capOf(kind string) int {
+	if m.capFn != nil {
+		return m.capFn(kind)
+	}
+	return kindCap(kind)
 }
 
 // Add 创建任务并进入排队；pump 按并发上限决定是否立即启动。
@@ -315,7 +332,7 @@ func (m *TaskManager) pump() {
 			t.mu.Unlock()
 			continue
 		}
-		if running[t.Kind] >= kindCap(t.Kind) {
+		if running[t.Kind] >= m.capOf(t.Kind) {
 			t.mu.Unlock()
 			continue
 		}
@@ -326,6 +343,7 @@ func (m *TaskManager) pump() {
 			t.Status = StatusFailed
 			t.Message = "启动子进程失败: " + err.Error()
 			t.EndedAt = time.Now()
+			logErrKV("任务启动失败", map[string]any{"id": t.ID, "kind": t.Kind, "err": err.Error()})
 			t.mu.Unlock()
 			continue
 		}
@@ -658,7 +676,7 @@ func (t *Task) waitLoop(cmd *exec.Cmd) {
 func (t *Task) complete(status, msg string) {
 	// 自动重试：失败且非取消、未达配置上限、且不是登录态类致命错误时，退避后复用同一任务行重试。
 	if status == StatusFailed && t.autoRetryAllowed(msg) {
-		maxRetries := pcsconfig.Config.GuiAutoRetry
+		maxRetries := t.maxAutoRetry()
 		t.mu.Lock()
 		n := t.retryCount
 		t.mu.Unlock()
@@ -702,13 +720,15 @@ func (t *Task) complete(status, msg string) {
 	}
 
 	// 结构化收尾日志：耗时、累计字节、终态、账号归属一并落字段，便于按任务 ID 检索。
-	elapsed := t.EndedAt.Sub(t.StartedAt).Seconds()
-	doneBytes := int64(0)
+	// 时间与字节都在锁内取，避免与并发收尾/进度解析读写同一字段（race detector 会报）。
 	t.mu.Lock()
+	startedAt, endedAt := t.StartedAt, t.EndedAt
+	doneBytes := int64(0)
 	for _, fp := range t.Files {
 		doneBytes += fp.DoneBytes
 	}
 	t.mu.Unlock()
+	elapsed := endedAt.Sub(startedAt).Seconds()
 	logInfoKV("任务结束", map[string]any{
 		"id":         t.ID,
 		"kind":       t.Kind,
@@ -718,6 +738,14 @@ func (t *Task) complete(status, msg string) {
 		"done_bytes": doneBytes,
 		"title":      t.Title,
 	})
+}
+
+// maxAutoRetry 自动重试上限：走快照读取，避免与保存配置并发读写全局配置结构体。
+func (t *Task) maxAutoRetry() int {
+	if t.mgr != nil && t.mgr.retryFn != nil {
+		return t.mgr.retryFn()
+	}
+	return pcsconfig.Config.GuiAutoRetry
 }
 
 // autoRetryAllowed 判断失败原因是否适合自动重试；登录态失效类错误重试无意义，直接排除。
@@ -844,7 +872,13 @@ func (m *TaskManager) KillAll() {
 		t.mu.Lock()
 		running := t.Status == StatusRunning
 		cmd := t.cmd
+		cancelRun := t.cancelRun
 		t.mu.Unlock()
+		// 进程内任务（如分享转存）没有子进程，只能靠 context 取消；
+		// 漏掉这一支会让转存 goroutine 在退出后继续跑，被 os.Exit 硬切在半路。
+		if cancelRun != nil {
+			cancelRun()
+		}
 		if running && cmd != nil && cmd.Process != nil {
 			gracefulKill(cmd)
 		}
@@ -905,18 +939,31 @@ func (m *TaskManager) RetryAllFailed() {
 	m.mu.Lock()
 	list := append([]*Task(nil), m.tasks...)
 	m.mu.Unlock()
+	// 去重：同一标题 + 同类任务已处于运行/排队时不再叠加，
+	// 避免用户连点两次「重试全部」就多出一整套重复任务。
+	active := map[string]bool{}
+	for _, t := range list {
+		t.mu.Lock()
+		if t.Status == StatusRunning || t.Status == StatusPending {
+			active[t.Kind+"\x00"+t.Title] = true
+		}
+		t.mu.Unlock()
+	}
 	for _, t := range list {
 		t.mu.Lock()
 		can := t.Status == StatusFailed || t.Status == StatusCanceled || t.Status == StatusInterrupted
 		localDir := t.LocalDir
+		kind, title, detail := t.Kind, t.Title, t.Detail
+		args := append([]string(nil), t.Args...)
 		t.mu.Unlock()
-		if can {
-			nt, err := m.Add(t.Kind, t.Title, t.Detail, localDir, append([]string(nil), t.Args...))
-			if err != nil {
-				logWarn("批量重试失败: %s", t.Title)
-				continue
-			}
-			_ = nt
+		if !can {
+			continue
+		}
+		if active[kind+"\x00"+title] {
+			continue
+		}
+		if _, err := m.Add(kind, title, detail, localDir, args); err != nil {
+			logWarn("批量重试失败: %s", title)
 		}
 	}
 }
@@ -1310,7 +1357,7 @@ func (s *Server) apiTransfer(w http.ResponseWriter, r *http.Request) {
 		Dir      string `json:"dir"`
 		Download bool   `json:"download"`
 		Collect  bool   `json:"collect"`
-		Rname    bool    `json:"rname"`
+		Rname    bool   `json:"rname"`
 		// v4.5 选择性转存：前端先调 /api/share/parse 列出分享内文件，
 		// 这里只接收用户勾选的 fsid 与文件名，避免"一勾全转"。
 		FsIDs []int64  `json:"fsids"`
