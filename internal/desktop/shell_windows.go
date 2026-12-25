@@ -50,6 +50,11 @@ var (
 	gWeb   *wv2.ICoreWebView2
 	gMu    sync.Mutex
 	gQueue []func()
+	// gScope 是整个进程存活期持有的 COM scope。controller/web 这类由
+	// WebView2 回调交付的外部 COM 指针必须登记进它并 AddRef 持有，
+	// 否则回调返回后引用计数回落、对象被释放，Go 侧留下野指针，
+	// 下次 WM_SIZE 再调 SetBounds 就是 SIGSEGV（0xc0000005），recover 接不住。
+	gScope *com.Scope
 )
 
 // Run 创建窗口、初始化 WebView2 并进入消息循环，直到窗口关闭。
@@ -83,6 +88,7 @@ func Run(opts Options) error {
 	//     scope 是 goroutine-local 的，而消息循环与全部 COM 回调都在主 goroutine，
 	//     所以一个全局 scope 就够；进程退出时统一 Leave 释放。
 	scope := com.NewScope()
+	gScope = scope
 	defer scope.Leave()
 
 	// 4) 建窗
@@ -312,6 +318,9 @@ func startWebView(opts Options) (err error) {
 				if hr := env.CreateCoreWebView2Controller(gHwnd,
 					wv2.NewICoreWebView2CreateCoreWebView2ControllerCompletedHandlerByFunc(
 						func(code com.Error, ctrl *wv2.ICoreWebView2Controller) com.Error {
+							// 回调内先建临时 scope：handler 登记、回调退出时释放，
+							// 与 go-webview2 官方示例一致。
+							defer com.NewScope().Leave()
 							if code != 0 || ctrl == nil {
 								fatalBox("创建 WebView2 控制器失败", fmt.Errorf("HRESULT %d", code))
 								win32.PostQuitMessage(0)
@@ -334,6 +343,11 @@ func startWebView(opts Options) (err error) {
 // setupController 控制器到手后的全部装配工作。
 func setupController(ctrl *wv2.ICoreWebView2Controller) {
 	gCtrl = ctrl
+	// 外部 COM 指针必须由进程级 scope 持有并 AddRef：否则回调一返回，
+	// WebView2 侧 Release 后对象销毁，后面 WM_SIZE 调 SetBounds 就会踩野指针。
+	if gScope != nil {
+		gScope.AddComPtr(gCtrl, true)
+	}
 	ctrl.SetIsVisible(win32.TRUE)
 	var rc win32.RECT
 	win32.GetClientRect(gHwnd, &rc)
@@ -346,6 +360,9 @@ func setupController(ctrl *wv2.ICoreWebView2Controller) {
 		return
 	}
 	gWeb = web
+	if gScope != nil {
+		gScope.AddComPtr(gWeb, true)
+	}
 
 	// 外观与能力开关：关掉网页味最重的几项（右键菜单、状态栏），
 	// 开发者工具保留，方便以后排查前端问题。

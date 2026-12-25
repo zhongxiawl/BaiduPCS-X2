@@ -57,7 +57,7 @@ const (
 
 var (
 	// Version 版本号
-	Version = "v5.0.1-desktop"
+	Version = "v5.0.2-desktop"
 
 	historyFilePath = filepath.Join(pcsconfig.GetConfigDir(), "pcs_command_history.txt")
 	// defaultMode 链接期可覆盖：""（默认，旧界面）或 "desktop"（新内核）。
