@@ -1347,10 +1347,10 @@ function openTransferModal(preset = {}) {
     <div class="opts-row">
       <label class="chk"><input type="checkbox" id="trCollect"><span>多选时整合到一个文件夹</span></label>
     </div>
-    <p class="hint">先「解析文件」列出分享内容，勾选后才会转存；也可全选本层逐个累加。转存需要登录信息里带 <code>STOKEN</code>。</p>`;
+    <p class="hint">链接与 4 位提取码填齐后会自动列出分享内容（也可点「重新解析」手动刷新）；勾选后点「开始转存」。转存需要登录信息里带 <code>STOKEN</code>。</p>`;
   openModal({
     title: '分享链接', body, size: 'wide',
-    foot: `<button class="btn" data-act="cancel">取消</button><button class="btn" data-act="parse">解析文件</button><button class="btn btn-primary" data-act="go" disabled>开始转存</button>`,
+    foot: `<button class="btn" data-act="cancel">取消</button><button class="btn" data-act="parse">重新解析</button><button class="btn btn-primary" data-act="go" disabled>开始转存</button>`,
     onMount: ({ body, foot, close }) => {
       const linkEl = $('#trLink', body);
       const pwdEl = $('#trPwd', body);
@@ -1360,12 +1360,23 @@ function openTransferModal(preset = {}) {
       const crumbEl = $('#trCrumb', body);
       const countEl = $('#trPickCount', body);
       const goBtn = $('[data-act="go"]', foot);
+      const parseBtn = $('[data-act="parse"]', foot);
       const radios = () => [...body.querySelectorAll('input[name="trAction"]')];
 
       // picked：跨目录累积的勾选结果（fsid → {name, isdir}）
       const picked = new Map();
       let curDir = '/';
-      let parsed = false; // 是否已成功解析过（链接/提取码改动后需重新解析）
+      let parsed = false;      // 已成功解析（链接/提取码变更后作废）
+      let parsing = false;     // 解析请求进行中，避免并发重复请求
+      let lastKey = '';        // 上次解析用的 link|pwd，重复输入不重复请求
+      let autoTimer = null;    // 自动解析防抖定时器
+      let parsedBase = '';     // 已解析的分享标识，换分享时清空旧勾选
+
+      // baseOf 取分享短链标识（/s/xxxx 里的 xxxx），用于判断是否换了另一个分享
+      const baseOf = (l) => {
+        const m = String(l || '').match(/pan\.baidu\.com\/s\/([0-9A-Za-z_-]+)/);
+        return m ? m[1] : '';
+      };
 
       const syncGo = () => {
         goBtn.disabled = !(parsed && picked.size > 0);
@@ -1422,10 +1433,11 @@ function openTransferModal(preset = {}) {
         });
       };
 
-      // loadDir 解析分享（首次）并列出某一层；解析结果 10 分钟内由后端缓存，钻取不再拉分享页
+      // loadDir 解析分享（首次由后端拉分享页，之后 10 分钟内复用会话）并列出某一层
       const loadDir = async (dir) => {
         const link = linkEl.value.trim();
-        if (!link) { linkEl.focus(); return; }
+        if (!link || parsing) return;
+        parsing = true;
         pickEl.innerHTML = '<p class="hint">加载中…</p>';
         renderCrumb();
         try {
@@ -1433,32 +1445,79 @@ function openTransferModal(preset = {}) {
             body: { link, pwd: pwdEl.value.trim(), dir },
           });
           parsed = true;
+          parsedBase = baseOf(link);
           curDir = r.dir || '/';
           renderCrumb();
           renderList(r.entries || []);
+          // 分享里只有一个文件时自动勾选它，省掉一次点击；用户仍可取消
+          const only = (r.entries || []).length === 1 ? r.entries[0] : null;
+          if (only && !only.isdir && picked.size === 0 && curDir === '/') {
+            picked.set(only.fsid, { name: only.name, isdir: false });
+            const cb = pickEl.querySelector('.tr-row input');
+            if (cb) cb.checked = true;
+          }
           syncGo();
         } catch (e) {
           parsed = false;
-          picked.clear();
-          syncGo();
+          // 自动解析失败不弹提示（用户可能还没输完），只在面板内说明，可点“重新解析”重试
           pickEl.innerHTML = `<p class="hint">解析失败：${esc(e.message)}</p>`;
+          syncGo();
+        } finally {
+          parsing = false;
         }
+      };
+
+      // autoParse 自动解析：链接完整 + 提取码 4 位（或链接自带 pwd）才发请求，
+      // 700ms 防抖；同 link|pwd 已解析过就不再重复请求。
+      const autoParse = (immediate) => {
+        if (autoTimer) clearTimeout(autoTimer);
+        autoTimer = setTimeout(() => {
+          const link = linkEl.value.trim();
+          const pwd = pwdEl.value.trim();
+          if (!baseOf(link)) return;
+          if (pwd.length !== 4 && !/[?&]pwd=/.test(link)) return;
+          const key = link + '|' + pwd;
+          if (key === lastKey) return;
+          lastKey = key;
+          pickField.style.display = '';
+          loadDir('/');
+        }, immediate ? 0 : 700);
       };
 
       const syncAction = () => { dirField.style.display = ''; };
       radios().forEach((r) => r.addEventListener('change', syncAction));
+
+      // 输入变化：提取码从链接里回填 → 判定是否换分享（换则清空旧勾选）→ 自动解析
       linkEl.addEventListener('input', () => {
         const p = pwdFromURL(linkEl.value);
         if (p && !pwdEl.value) pwdEl.value = p;
-        parsed = false; syncGo(); // 链接改了，旧勾选作废
+        parsed = false; lastKey = '';
+        if (parsedBase && baseOf(linkEl.value) !== parsedBase) {
+          picked.clear();
+          pickField.style.display = 'none';
+        }
+        syncGo();
+        autoParse(false);
       });
-      pwdEl.addEventListener('input', () => { parsed = false; syncGo(); });
+      pwdEl.addEventListener('input', () => {
+        parsed = false; lastKey = '';
+        if (pwdEl.value.trim().length === 4) syncGo();
+        autoParse(false);
+      });
+
       syncAction();
       setTimeout(() => linkEl.focus(), 30);
+      // 从剪贴板 / 我的分享带链接进来时，直接开解析（无需用户再点一次）
+      if (baseOf(linkEl.value)) {
+        pickField.style.display = '';
+        autoParse(true);
+      }
 
       $('[data-act="cancel"]', foot).onclick = close;
-      $('[data-act="parse"]', foot).onclick = () => {
+      parseBtn.onclick = () => {
+        lastKey = '';
         pickField.style.display = '';
+        if (!baseOf(linkEl.value)) { linkEl.focus(); return; }
         loadDir('/');
       };
       $('#trSelAll', body).onclick = () => {
@@ -1522,10 +1581,12 @@ async function checkClipboard() {
   const pwd = pwdFromURL(text);
   const existing = $('#trLink');
   if (existing) {
-    // 面板已打开：就地更新链接与提取码，不叠加弹窗
+    // 面板已打开：就地更新链接与提取码，不叠加弹窗；
+    // 派发 input 事件让面板内部的“自动解析”逻辑收到新链接（直接改 value 不会触发）。
     existing.value = link;
     const pwdEl = $('#trPwd');
     if (pwdEl && !pwdEl.value) pwdEl.value = pwd;
+    existing.dispatchEvent(new Event('input'));
   } else {
     openTransferModal({ link, pwd });
   }
