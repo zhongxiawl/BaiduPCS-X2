@@ -248,11 +248,6 @@ func Run(opts Options) error {
 		}
 	}
 
-	// 任务栏高清图标守护：--app 窗口的任务栏按钮图标取自网页 favicon（会被 Chromium
-	// 缩放，放大后发糊），这里按系统图标度量直接给窗口设原生 HICON，见
-	// taskbar_icon_windows.go；非 Windows 平台为空实现。
-	startTaskbarIconGuard(s.stopCh)
-
 	// 控制台里 Ctrl+C 也走优雅退出
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt)
