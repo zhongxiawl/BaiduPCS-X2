@@ -62,6 +62,9 @@ const (
 	lrLoadFromFile = 0x10 // LR_LOADFROMFILE：从文件加载图标
 	lrDefaultSize  = 0x40 // LR_DEFAULTSIZE：按系统默认尺寸兜底
 
+	// GetDeviceCaps 索引：LOGPIXELSY = 90，取屏幕纵向每英寸像素数（即 DPI）
+	logPixelsY = 90
+
 	// 菜单样式
 	mfString    = 0x00000000 // MF_STRING：普通文本菜单项
 	mfSeparator = 0x00000800 // MF_SEPARATOR：菜单分隔线
@@ -88,6 +91,7 @@ const (
 var (
 	trayUser32 = syscall.NewLazyDLL("user32.dll")
 	trayShell  = syscall.NewLazyDLL("shell32.dll")
+	gdi32      = syscall.NewLazyDLL("gdi32.dll") // 取系统 DPI 用（GetDeviceCaps）
 
 	procTrayRegisterClass  = trayUser32.NewProc("RegisterClassExW")
 	procTrayCreateWindow   = trayUser32.NewProc("CreateWindowExW")
@@ -110,6 +114,10 @@ var (
 	procGetCurrentThreadId = kernel32.NewProc("GetCurrentThreadId")
 	procAddClipListener    = trayUser32.NewProc("AddClipboardFormatListener")
 	procRemoveClipListener = trayUser32.NewProc("RemoveClipboardFormatListener")
+	// 托盘图标按 DPI 选帧用：GetDC/GetDeviceCaps/ReleaseDC 取系统 DPI（LOGPIXELSY）
+	procTrayGetDC          = trayUser32.NewProc("GetDC")
+	procTrayReleaseDC      = trayUser32.NewProc("ReleaseDC")
+	procTrayGetDeviceCaps  = gdi32.NewProc("GetDeviceCaps")
 )
 
 // ---- Win32 结构体（内存布局必须与 C 版一致，字段顺序/类型不要随意调整）----
@@ -291,8 +299,12 @@ func trayRemoveIcon() {
 	procTrayShellNotify.Call(nidDelete, uintptr(unsafe.Pointer(&nid)))
 }
 
-// loadTrayIcon 从内嵌 assets/tray.ico 写临时文件后用 LoadImageW 加载 16x16 托盘图标。
+// loadTrayIcon 从内嵌 assets/tray.ico 写临时文件后按系统 DPI 加载托盘图标。
 // 内嵌 ico 与 exe 同包，不依赖外部文件；加载失败返回 0，由上层退回系统默认图标。
+//
+// 为什么不再固定 16x16：Windows 在 125% / 150% / 200% 缩放下，通知区图标实际占
+// 20 / 24 / 32 像素。固定请求 16x16 会被系统二次拉伸，边缘发虚 —— 这是托盘图标
+// 「模糊」的直接原因。这里按 DPI 请求最接近的原生尺寸，由 ico 内对应帧直出。
 func loadTrayIcon() uintptr {
 	data, err := assetsFS.ReadFile("assets/tray.ico")
 	if err != nil {
@@ -308,15 +320,49 @@ func loadTrayIcon() uintptr {
 	if err != nil {
 		return 0
 	}
+	dpi := systemDPI()
+	px := trayIconSizeForDPI(dpi)
+	logInfoKV("托盘图标按 DPI 选帧", map[string]any{"dpi": dpi, "px": px})
 	hInst, _, _ := procTrayModuleHandle.Call(0)
 	hIcon, _, _ := procTrayLoadImage.Call(
 		hInst,
 		uintptr(unsafe.Pointer(pathPtr)),
 		imageIcon,
-		16, 16,
+		px, px,
 		lrLoadFromFile|lrDefaultSize,
 	)
 	return hIcon
+}
+
+// trayIconSizeForDPI 把系统 DPI 映射为通知区图标应取的原生像素边长。
+// 依据：Windows 通知区基准 16px，125%→20、150%→24、200%→32、250%+→48。
+func trayIconSizeForDPI(dpi uint32) uintptr {
+	switch {
+	case dpi >= 240:
+		return 48
+	case dpi >= 192:
+		return 32
+	case dpi >= 144:
+		return 24
+	case dpi >= 120:
+		return 20
+	default:
+		return 16
+	}
+}
+
+// systemDPI 读取系统 DPI（LOGPIXELSY）；取不到按 96 处理，绝不让图标直接缺失。
+func systemDPI() uint32 {
+	hdc, _, _ := procTrayGetDC.Call(0)
+	if hdc == 0 {
+		return 96
+	}
+	defer procTrayReleaseDC.Call(0, hdc)
+	v, _, _ := procTrayGetDeviceCaps.Call(hdc, logPixelsY)
+	if v == 0 {
+		return 96
+	}
+	return uint32(v)
 }
 
 // StopTray 退出前通知托盘线程退出：先移除通知区图标，再向隐藏窗口投递 WM_QUIT，

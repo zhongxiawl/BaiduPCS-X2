@@ -42,6 +42,10 @@ type PCSConfig struct {
 	MaxUploadParallel int `json:"max_upload_parallel"` // 最大上传并发量
 	MaxDownloadLoad   int `json:"max_download_load"`   // 同时进行下载文件的最大数量
 	MaxUploadLoad     int `json:"max_upload_load"`     // 同时进行上传文件的最大数量
+	// MaxTransferLoad 同时进行的转存任务数（GUI 队列上限）。
+	// 上游把转存写死为单并发，多个分享链接只能排队等；开放到 3 并发后
+	// 再配合限流退避即可兼顾速度与风控。0 或未设置时按默认 3 处理。
+	MaxTransferLoad int `json:"max_transfer_load"`
 
 	MaxDownloadRate int64 `json:"max_download_rate"` // 限制最大下载速度
 	MaxUploadRate   int64 `json:"max_upload_rate"`   // 限制最大上传速度
@@ -241,6 +245,7 @@ func (c *PCSConfig) InitDefaultConfig() {
 	c.MaxUploadParallel = 4
 	c.MaxUploadLoad = 4
 	c.MaxDownloadLoad = 1
+	c.MaxTransferLoad = 3 // GUI: 转存默认 3 并发（上游为单并发，多链接只能排队）
 	c.UserAgent = requester.UserAgent
 	c.PCSUA = ""
 	c.PCSAddr = "pcs.baidu.com"
@@ -382,6 +387,13 @@ func (c *PCSConfig) fix() {
 	}
 	if c.MaxUploadLoad < 1 {
 		c.MaxUploadLoad = 1
+	}
+	// 转存并发：未设置按 3，上限 5（百度对单账号转存有频率风控，不宜再高）
+	if c.MaxTransferLoad < 1 {
+		c.MaxTransferLoad = 3
+	}
+	if c.MaxTransferLoad > 5 {
+		c.MaxTransferLoad = 5
 	}
 	if c.UPolicy != baidupcs.SkipPolicy && c.UPolicy != baidupcs.OverWritePolicy && c.UPolicy != baidupcs.RsyncPolicy {
 		c.UPolicy = baidupcs.SkipPolicy

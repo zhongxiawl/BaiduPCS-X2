@@ -196,6 +196,9 @@ func (pcs *BaiduPCS) GenerateRequestQuery(mode string, params map[string]string)
 	if errno != 0 {
 		res["ErrNo"] = "3"
 		res["ErrMsg"] = "获取分享项元数据错误"
+		// 透出原始错误码：上层据此区分「同名已存在」「需要验证」「操作频繁」，
+		// 只有真正属于限流的码才值得冷却重试（见 pcsgui/share.go retryOnFlood）。
+		res["errno"] = strconv.FormatInt(errno, 10)
 		if mode == "POST" && errno == 12 {
 			path := gjson.Get(string(body), `info.0.path`).String()
 			_, file := filepath.Split(path) // Should be path.Split here, but never mind~

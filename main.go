@@ -56,7 +56,7 @@ const (
 
 var (
 	// Version 版本号
-	Version = "v4.4.3-gui"
+	Version = "v4.5.0-gui"
 
 	historyFilePath = filepath.Join(pcsconfig.GetConfigDir(), "pcs_command_history.txt")
 	reloadFn        = func(c *cli.Context) error {

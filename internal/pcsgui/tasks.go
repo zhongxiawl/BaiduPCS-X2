@@ -1,6 +1,7 @@
 package pcsgui
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -147,6 +148,14 @@ type Task struct {
 
 	retryCount int       // 已自动重试次数
 	lastActive time.Time // 最近一次收到子进程输出的时间（卡死判定用）
+
+	// ---- 进程内任务（v4.5 转存改造）----
+	// run 非空时本任务不 fork 子进程，直接在当前进程执行该函数。
+	// 这样转存省掉了进程冷启动、配置重读与 TLS 重建；Args 仍保存可读参数，
+	// 供持久化 / 任务详情展示 / 失败重试时重建（见 parseTransferArgs）。
+	run       func(*Task) error
+	ctx       context.Context
+	cancelRun context.CancelFunc
 }
 
 // TaskManager 管理全部任务
@@ -160,6 +169,10 @@ type TaskManager struct {
 	// version 单调递增版本戳（P1-5）：任何任务字段变更 +1，前端只比版本号，
 	// 不再每轮全量 JSON.stringify 文件明细做签名 diff。
 	version atomic.Int64
+
+	// transferExec 转存任务的进程内执行器，由 Server 在启动时注入；
+	// 为 nil 时（如单元测试）转存任务退回 fork 子进程的老路径。
+	transferExec func(t *Task, spec transferSpec) error
 
 	// 持久化防抖（P0-3）：状态变更只置脏，1s 内合并落盘一次；退出时强制同步落盘。
 	persistTimer *time.Timer
@@ -236,7 +249,13 @@ func kindCap(kind string) int {
 			return cfg.MaxUploadLoad
 		}
 	case "transfer":
-		return 1
+		// 转存并发改为读配置（默认 3）。上游原本写死 1，导致多个分享链接只能
+		// 一个个排队跑完；放开后配合限流退避（见 share.go 的 retryOnFlood）
+		// 既能让用户连续转存，又不会因过快触发百度风控。
+		if cfg.MaxTransferLoad >= 1 {
+			return cfg.MaxTransferLoad
+		}
+		return 3
 	}
 	return 1
 }
@@ -260,6 +279,14 @@ func (m *TaskManager) Add(kind, title, detail, localDir string, args []string) (
 		Files:     make(map[string]*FileProgress),
 		mgr:       m,
 	}
+	// 转存任务：进程内有执行器时直接绑定，不再 fork 子进程；
+	// 绑定失败（参数不合法）时保留为普通子进程任务，行为与旧版一致。
+	if kind == "transfer" && m.transferExec != nil {
+		if spec, perr := parseTransferArgs(args); perr == nil {
+			t.run = func(task *Task) error { return m.transferExec(task, spec) }
+		}
+	}
+
 	m.tasks = append(m.tasks, t)
 	m.mu.Unlock()
 
@@ -308,6 +335,10 @@ func (m *TaskManager) pump() {
 }
 
 func (t *Task) start(exePath string) error {
+	if t.run != nil {
+		t.startInproc()
+		return nil
+	}
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return err
@@ -337,6 +368,56 @@ func (t *Task) start(exePath string) error {
 		t.mgr.bumpVersion()
 	}
 	return nil
+}
+
+// startInproc 在当前进程内启动任务执行体（不 fork 子进程）。
+// 与 start 的区别：没有管道、没有 waitLoop，状态由执行体返回值直接决定。
+func (t *Task) startInproc() {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.mu.Lock()
+	run := t.run
+	t.ctx = ctx
+	t.cancelRun = cancel
+	t.cmd = nil
+	t.readDone = nil
+	t.Status = StatusRunning
+	t.lastActive = time.Now()
+	t.mu.Unlock()
+
+	if t.mgr != nil {
+		t.mgr.bumpVersion()
+		t.mgr.publishTask()
+	}
+	logInfoKV("进程内任务启动", map[string]any{"id": t.ID, "kind": t.Kind, "uid": t.UID, "title": t.Title})
+
+	go func() {
+		defer cancel()
+		err := run(t)
+		t.mu.Lock()
+		canceled := t.canceled
+		t.mu.Unlock()
+		switch {
+		case canceled || ctx.Err() != nil:
+			t.complete(StatusCanceled, "已手动取消")
+		case err != nil:
+			t.complete(StatusFailed, err.Error())
+		default:
+			t.complete(StatusDone, "转存完成")
+		}
+	}()
+}
+
+// logf 供进程内任务写一行日志（与子进程输出同样进任务日志面板）。
+func (t *Task) logf(format string, args ...any) {
+	line := fmt.Sprintf(format, args...)
+	t.mu.Lock()
+	t.addLogLocked(line)
+	t.lastActive = time.Now()
+	t.mu.Unlock()
+	if t.mgr != nil {
+		t.mgr.bumpVersion()
+		t.mgr.publishTask()
+	}
 }
 
 // readLoop 按 \r 或 \n 切分子进程输出（原版进度条用 \r 刷新）
@@ -569,6 +650,12 @@ func (t *Task) waitLoop(cmd *exec.Cmd) {
 		}
 	}
 
+	t.complete(status, msg)
+}
+
+// complete 统一收尾：先判自动重试，再落终态、清理文件进度、写结构化日志。
+// 子进程任务（waitLoop）与进程内任务（runInproc）共用，避免两套收尾逻辑走偏。
+func (t *Task) complete(status, msg string) {
 	// 自动重试：失败且非取消、未达配置上限、且不是登录态类致命错误时，退避后复用同一任务行重试。
 	if status == StatusFailed && t.autoRetryAllowed(msg) {
 		maxRetries := pcsconfig.Config.GuiAutoRetry
@@ -728,8 +815,13 @@ func (t *Task) Cancel() {
 		t.EndedAt = time.Now()
 	}
 	cmd := t.cmd
+	cancelRun := t.cancelRun
 	t.mu.Unlock()
 
+	// 进程内任务没有子进程，靠 context 取消；执行体在每个网络请求前后检查
+	if cancelRun != nil {
+		cancelRun()
+	}
 	if cmd != nil && cmd.Process != nil {
 		// 先尝试优雅退出，宽限后仍存活再强杀进程树
 		gracefulKill(cmd)
@@ -1218,7 +1310,11 @@ func (s *Server) apiTransfer(w http.ResponseWriter, r *http.Request) {
 		Dir      string `json:"dir"`
 		Download bool   `json:"download"`
 		Collect  bool   `json:"collect"`
-		Rname    bool   `json:"rname"`
+		Rname    bool    `json:"rname"`
+		// v4.5 选择性转存：前端先调 /api/share/parse 列出分享内文件，
+		// 这里只接收用户勾选的 fsid 与文件名，避免"一勾全转"。
+		FsIDs []int64  `json:"fsids"`
+		Names []string `json:"names"`
 	}
 	if err := decodeBody(r, &req); err != nil {
 		fail(w, err)
@@ -1236,7 +1332,37 @@ func (s *Server) apiTransfer(w http.ResponseWriter, r *http.Request) {
 		dir = "/我的转存"
 	}
 
-	// 尽力预建转存目录（已存在等错误忽略，不阻断转存）
+	// 选择性转存：走进程内执行器，不 fork 子进程、不改工作目录、不重读配置。
+	if len(req.FsIDs) > 0 {
+		if _, err := requireLogin(); err != nil {
+			fail(w, err)
+			return
+		}
+		spec := transferSpec{
+			Link:     link,
+			Pwd:      pwd,
+			Dir:      dir,
+			FsIDs:    req.FsIDs,
+			Names:    req.Names,
+			Collect:  req.Collect,
+			Download: req.Download,
+		}
+		args, aerr := buildTransferArgs(spec)
+		if aerr != nil {
+			fail(w, aerr)
+			return
+		}
+		title := "转存分享链接"
+		if len(req.Names) == 1 && strings.TrimSpace(req.Names[0]) != "" {
+			title = "转存 " + req.Names[0]
+		}
+		detail := fmt.Sprintf("选中 %d 项 → %s", len(req.FsIDs), dir)
+		t, terr := s.tasks.Add("transfer", title, detail, "", args)
+		newTaskResult(w, t, terr)
+		return
+	}
+
+	// 旧路径（未传 fsids，兼容全量转存）：尽力预建转存目录
 	if pcs, err := requireLogin(); err == nil {
 		_ = pcs.Mkdir(dir)
 	}

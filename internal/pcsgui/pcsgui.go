@@ -94,6 +94,9 @@ type Server struct {
 
 	bus     *eventBus // SSE 事件总线（P1-1）
 	lsCache *lsCache  // 目录列表短 TTL 缓存（P1-2）
+	// shares 分享会话缓存（v4.5）：解析一次分享后 shareid/uk/bdstoken 复用 10 分钟，
+	// 列目录、子目录钻取、重复转存都不再重新拉分享页。
+	shares *shareSessionStore
 
 	stopOnce sync.Once
 	stopCh   chan struct{}
@@ -172,6 +175,7 @@ func Run(opts Options) error {
 		tasks:   NewTaskManager(exePath),
 		bus:     newEventBus(),
 		lsCache: newLsCache(),
+		shares:  newShareSessionStore(),
 		stopCh:  make(chan struct{}),
 	}
 	s.tasks.restore() // 恢复上次的历史 / 中断任务
@@ -179,6 +183,8 @@ func Run(opts Options) error {
 	// 前端收到即按需读一次剪贴板；轮询仍保留为监听未注册时的兜底。
 	onClipboardChange = func() { s.bus.publish("clip", nil) }
 	s.tasks.setBus(s.bus)
+	// 转存改走进程内执行器：不再为每次转存 fork 子进程，省掉冷启动与连接重建。
+	s.tasks.transferExec = s.execTransfer
 	s.refreshConfig() // 构建 GUI 配置只读快照
 	pruneStage()      // 清理上次遗留的拖拽暂存目录
 	s.lastReq.Store(time.Now().UnixNano())

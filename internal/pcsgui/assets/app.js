@@ -1330,47 +1330,168 @@ function openTransferModal(preset = {}) {
       <label>操作方式</label>
       <div class="radio-row">
         <label class="chk"><input type="radio" name="trAction" value="save" checked><span>仅转存到网盘</span></label>
-        <label class="chk"><input type="radio" name="trAction" value="download"><span>转存后下载（保存并下载到本地）</span></label>
+        <label class="chk"><input type="radio" name="trAction" value="download"><span>转存后下载（只下载我勾选的项）</span></label>
       </div>
     </div>
     <div class="field" id="trDirField"><label>保存到网盘目录</label><input id="trDir" type="text" value="${esc(target)}" spellcheck="false"></div>
-    <div class="opts-row">
-      <label class="chk"><input type="checkbox" id="trCollect"><span>多文件整合到一个文件夹</span></label>
+    <div class="field" id="trPickField" style="display:none">
+      <label>勾选要转存的内容 <span class="tr-count" id="trPickCount">已选 0 项</span></label>
+      <div class="tr-crumb" id="trCrumb"></div>
+      <div class="tr-pick" id="trPick"><p class="hint">解析中…</p></div>
+      <div class="tr-pick-bar">
+        <button class="btn btn-sm" type="button" id="trSelAll">全选本层</button>
+        <button class="btn btn-sm" type="button" id="trSelNone">清空选择</button>
+        <span class="hint" style="margin-left:auto">点文件夹名可进入下一层</span>
+      </div>
     </div>
-    <p class="hint">上游口径：分享文件会先转存到网盘目录，再由本地下载；「转存后下载」会在转存完成后自动接着下载该目录。转存需要登录信息里带 <code>STOKEN</code>；如果提示缺少 STOKEN，请改用「Cookie 登录」重新粘贴完整 Cookie。</p>`;
+    <div class="opts-row">
+      <label class="chk"><input type="checkbox" id="trCollect"><span>多选时整合到一个文件夹</span></label>
+    </div>
+    <p class="hint">先「解析文件」列出分享内容，勾选后才会转存；也可全选本层逐个累加。转存需要登录信息里带 <code>STOKEN</code>。</p>`;
   openModal({
     title: '分享链接', body, size: 'wide',
-    foot: `<button class="btn" data-act="cancel">取消</button><button class="btn btn-primary" data-act="go">开始</button>`,
+    foot: `<button class="btn" data-act="cancel">取消</button><button class="btn" data-act="parse">解析文件</button><button class="btn btn-primary" data-act="go" disabled>开始转存</button>`,
     onMount: ({ body, foot, close }) => {
       const linkEl = $('#trLink', body);
       const pwdEl = $('#trPwd', body);
       const dirField = $('#trDirField', body);
+      const pickField = $('#trPickField', body);
+      const pickEl = $('#trPick', body);
+      const crumbEl = $('#trCrumb', body);
+      const countEl = $('#trPickCount', body);
+      const goBtn = $('[data-act="go"]', foot);
       const radios = () => [...body.querySelectorAll('input[name="trAction"]')];
-      // 两种动作都先转存到网盘目录，目录选择始终保留；「转存后下载」再从该目录下载本地。
+
+      // picked：跨目录累积的勾选结果（fsid → {name, isdir}）
+      const picked = new Map();
+      let curDir = '/';
+      let parsed = false; // 是否已成功解析过（链接/提取码改动后需重新解析）
+
+      const syncGo = () => {
+        goBtn.disabled = !(parsed && picked.size > 0);
+        countEl.textContent = `已选 ${picked.size} 项`;
+      };
+
+      // 面包屑：/ 与各级子目录，点击可回跳
+      const renderCrumb = () => {
+        const parts = curDir.split('/').filter(Boolean);
+        let acc = '';
+        const segs = ['<a data-dir="/">根目录</a>'];
+        parts.forEach((p) => {
+          acc += '/' + p;
+          segs.push(`<a data-dir="${esc(acc)}">${esc(p)}</a>`);
+        });
+        crumbEl.innerHTML = segs.join('<span class="sep">/</span>');
+        crumbEl.querySelectorAll('a').forEach((a) => {
+          a.onclick = () => loadDir(a.dataset.dir);
+        });
+      };
+
+      const renderList = (entries) => {
+        if (!entries.length) {
+          pickEl.innerHTML = '<p class="hint">这个目录里没有文件</p>';
+          return;
+        }
+        pickEl.innerHTML = entries.map((e) => {
+          const on = picked.has(e.fsid) ? 'checked' : '';
+          const icon = e.isdir ? '📁' : '📄';
+          const size = e.isdir ? '' : fmtBytes(e.size || 0);
+          return `<label class="tr-row" data-fsid="${e.fsid}">
+            <input type="checkbox" ${on}>
+            <span class="tr-ico">${icon}</span>
+            <span class="tr-name${e.isdir ? ' is-dir' : ''}" data-enter="${e.isdir ? 1 : 0}" data-path="${esc(e.path || '')}">${esc(e.name)}</span>
+            <span class="tr-size">${size}</span>
+          </label>`;
+        }).join('');
+
+        pickEl.querySelectorAll('.tr-row').forEach((row) => {
+          const fsid = Number(row.dataset.fsid);
+          const entry = entries.find((x) => x.fsid === fsid);
+          const cb = row.querySelector('input');
+          cb.onchange = () => {
+            if (cb.checked) picked.set(fsid, { name: entry.name, isdir: entry.isdir });
+            else picked.delete(fsid);
+            syncGo();
+          };
+          const nameEl = row.querySelector('.tr-name');
+          if (entry.isdir) {
+            // 后端个别版本不返回 path 时，用当前目录 + 文件夹名兜底，避免钻取退化成根目录
+            const sub = entry.path || (curDir.replace(/\/$/, '') + '/' + entry.name);
+            nameEl.onclick = () => loadDir(sub);
+          }
+        });
+      };
+
+      // loadDir 解析分享（首次）并列出某一层；解析结果 10 分钟内由后端缓存，钻取不再拉分享页
+      const loadDir = async (dir) => {
+        const link = linkEl.value.trim();
+        if (!link) { linkEl.focus(); return; }
+        pickEl.innerHTML = '<p class="hint">加载中…</p>';
+        renderCrumb();
+        try {
+          const r = await api('/share/parse', {
+            body: { link, pwd: pwdEl.value.trim(), dir },
+          });
+          parsed = true;
+          curDir = r.dir || '/';
+          renderCrumb();
+          renderList(r.entries || []);
+          syncGo();
+        } catch (e) {
+          parsed = false;
+          picked.clear();
+          syncGo();
+          pickEl.innerHTML = `<p class="hint">解析失败：${esc(e.message)}</p>`;
+        }
+      };
+
       const syncAction = () => { dirField.style.display = ''; };
       radios().forEach((r) => r.addEventListener('change', syncAction));
       linkEl.addEventListener('input', () => {
         const p = pwdFromURL(linkEl.value);
         if (p && !pwdEl.value) pwdEl.value = p;
+        parsed = false; syncGo(); // 链接改了，旧勾选作废
       });
+      pwdEl.addEventListener('input', () => { parsed = false; syncGo(); });
       syncAction();
       setTimeout(() => linkEl.focus(), 30);
+
       $('[data-act="cancel"]', foot).onclick = close;
-      $('[data-act="go"]', foot).onclick = async () => {
-        const link = linkEl.value.trim();
-        if (!link) { linkEl.focus(); return; }
+      $('[data-act="parse"]', foot).onclick = () => {
+        pickField.style.display = '';
+        loadDir('/');
+      };
+      $('#trSelAll', body).onclick = () => {
+        pickEl.querySelectorAll('.tr-row').forEach((row) => {
+          const cb = row.querySelector('input');
+          if (!cb.checked) cb.click();
+        });
+      };
+      $('#trSelNone', body).onclick = () => {
+        picked.clear();
+        pickEl.querySelectorAll('.tr-row input').forEach((cb) => { cb.checked = false; });
+        syncGo();
+      };
+
+      goBtn.onclick = async () => {
+        if (picked.size === 0) return;
         const action = radios().find((r) => r.checked).value;
+        const names = [];
+        const fsids = [];
+        picked.forEach((v, k) => { fsids.push(k); names.push(v.name); });
         const payload = {
-          link,
+          link: linkEl.value.trim(),
           pwd: pwdEl.value.trim(),
           dir: $('#trDir', body).value.trim() || DEFAULT_TRANSFER_DIR,
           download: action === 'download',
           collect: $('#trCollect', body).checked,
+          fsids,
+          names,
         };
         close();
         try {
           const t = await api('/transfer', { body: payload });
-          toast(action === 'download' ? '已加入下载队列：' + t.title : '已加入转存队列：' + t.title, 'success');
+          toast(`已加入转存队列（${fsids.length} 项）：` + t.title, 'success');
           switchView('tasks');
           pollTasksOnce();
         } catch (e) { toast(e.message, 'error', 6000); }
@@ -1951,6 +2072,7 @@ async function loadSettings() {
     $('#setCacheSize').value = c.cacheSize;
     $('#setMaxUploadParallel').value = c.maxUploadParallel;
     $('#setMaxUploadLoad').value = c.maxUploadLoad;
+    $('#setMaxTransferLoad').value = c.maxTransferLoad;
     $('#setMaxUploadRate').value = c.maxUploadRateKB;
     $('#setUPolicy').value = c.uPolicy;
     $('#setNoCheck').checked = !!c.noCheck;
@@ -1979,6 +2101,7 @@ async function saveSettings(e) {
     cacheSize: numOrNull('#setCacheSize'),
     maxUploadParallel: numOrNull('#setMaxUploadParallel'),
     maxUploadLoad: numOrNull('#setMaxUploadLoad'),
+    maxTransferLoad: numOrNull('#setMaxTransferLoad'),
     maxUploadRateKB: numOrNull('#setMaxUploadRate'),
     uPolicy: $('#setUPolicy').value,
     noCheck: $('#setNoCheck').checked,

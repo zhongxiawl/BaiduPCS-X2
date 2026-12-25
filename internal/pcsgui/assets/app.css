@@ -685,3 +685,25 @@ tr.is-dir .fname:hover { color: var(--primary); }
 .file-card .fpath { font-size: 10px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-card .row-ops { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
 .file-card .row-ops button { font-size: 11px; }
+
+/* ---------- 分享转存：勾选列表（v4.5 选择性转存） ---------- */
+.tr-crumb { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.tr-crumb a { color: var(--primary); cursor: pointer; }
+.tr-crumb a:hover { text-decoration: underline; }
+.tr-count { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 6px; }
+.tr-pick {
+  max-height: 260px; overflow: auto; border: 1px solid var(--border);
+  border-radius: var(--radius-sm); background: var(--surface-2); padding: 4px;
+}
+.tr-pick .hint { padding: 10px; margin: 0; }
+.tr-row {
+  display: flex; align-items: center; gap: 8px; padding: 5px 8px;
+  border-radius: 6px; cursor: pointer; font-size: 13px;
+}
+.tr-row:hover { background: var(--primary-soft); }
+.tr-row .tr-ico { font-size: 13px; line-height: 1; }
+.tr-row .tr-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-row .tr-name.is-dir { color: var(--primary); cursor: pointer; }
+.tr-row .tr-name.is-dir:hover { text-decoration: underline; }
+.tr-row .tr-size { font-size: 11px; color: var(--muted); flex: none; }
+.tr-pick-bar { display: flex; align-items: center; gap: 6px; margin-top: 6px; }

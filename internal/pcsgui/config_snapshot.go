@@ -36,6 +36,7 @@ type configSnapshot struct {
 	MaxUploadParallel int     // 上传单文件并发量
 	MaxDownloadLoad   int     // 同时下载文件数
 	MaxUploadLoad     int     // 同时上传文件数
+	MaxTransferLoad   int     // 同时转存任务数
 	MaxDownloadRate   int64   // 下载限速（字节/秒）
 	MaxUploadRate     int64   // 上传限速（字节/秒）
 	Proxy             string  // 代理服务器
@@ -62,6 +63,7 @@ func (s *Server) refreshConfig() {
 		MaxUploadParallel: cfg.MaxUploadParallel,
 		MaxDownloadLoad:   cfg.MaxDownloadLoad,
 		MaxUploadLoad:     cfg.MaxUploadLoad,
+		MaxTransferLoad:   cfg.MaxTransferLoad,
 		MaxDownloadRate:   cfg.MaxDownloadRate,
 		MaxUploadRate:     cfg.MaxUploadRate,
 		Proxy:             cfg.Proxy,

@@ -187,6 +187,10 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		s.apiUpload(w, r)
 	case "/api/transfer":
 		s.apiTransfer(w, r)
+	case "/api/share/parse":
+		s.apiShareParse(w, r)
+	case "/api/share/browse":
+		s.apiShareBrowse(w, r)
 	case "/api/tasks":
 		s.apiTasks(w, r)
 	case "/api/task/cancel":
@@ -1229,6 +1233,7 @@ type configPayload struct {
 	MaxUploadParallel *int    `json:"maxUploadParallel"`
 	MaxDownloadLoad   *int    `json:"maxDownloadLoad"`
 	MaxUploadLoad     *int    `json:"maxUploadLoad"`
+	MaxTransferLoad   *int    `json:"maxTransferLoad"`
 	MaxDownloadRateKB *int64  `json:"maxDownloadRateKB"`
 	MaxUploadRateKB   *int64  `json:"maxUploadRateKB"`
 	CacheSize         *int    `json:"cacheSize"`
@@ -1249,6 +1254,7 @@ func configView(snap configSnapshot) map[string]any {
 		"maxUploadParallel": snap.MaxUploadParallel,
 		"maxDownloadLoad":   snap.MaxDownloadLoad,
 		"maxUploadLoad":     snap.MaxUploadLoad,
+		"maxTransferLoad":   snap.MaxTransferLoad,
 		"maxDownloadRateKB": snap.MaxDownloadRate / 1024,
 		"maxUploadRateKB":   snap.MaxUploadRate / 1024,
 		"cacheSize":         snap.CacheSize,
@@ -1323,6 +1329,14 @@ func (s *Server) apiConfigSet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cfg.MaxUploadLoad = *req.MaxUploadLoad
+	}
+	if req.MaxTransferLoad != nil {
+		// 转存并发上限 5：再高会明显提高被百度风控（验证码 / errno 12）的概率
+		if *req.MaxTransferLoad < 1 || *req.MaxTransferLoad > 5 {
+			fail(w, errors.New("转存并发数需在 1-5 之间"))
+			return
+		}
+		cfg.MaxTransferLoad = *req.MaxTransferLoad
 	}
 	if req.MaxDownloadRateKB != nil {
 		if *req.MaxDownloadRateKB < 0 || *req.MaxDownloadRateKB > 1<<40 {
