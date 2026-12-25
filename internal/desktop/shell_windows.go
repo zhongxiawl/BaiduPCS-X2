@@ -37,6 +37,12 @@ import (
 //go:embed ui/index.html
 var indexHTML string
 
+// 品牌图标（云+下载箭头+闪电，多尺寸 16→256 的 ico）。随 exe 内嵌，
+// 启动时落临时文件再按尺寸取帧，不依赖 exe 资源段里不固定的资源 ID。
+//
+//go:embed assets/BaiduPCS-Go.ico
+var iconICO []byte
+
 const (
 	windowClass = "BaiduPCS-X2-Desktop"
 	// 自定义消息：后台 goroutine 要往 UI 线程投递动作时用（WebView2 接口不是线程安全的）
@@ -214,14 +220,31 @@ func createWindow(version string) error {
 	return nil
 }
 
-// loadIcon 从 exe 资源里取第 1 号图标。按目标尺寸取而不是「取一个再缩放」，
-// 这是任务栏/标题栏图标清晰的唯一正确做法：让系统从多尺寸图标里挑合适的。
+// loadIcon 按目标尺寸取品牌图标。按尺寸取帧而不是「取一张再缩放」，
+// 这是任务栏/标题栏图标清晰的正确做法：让系统从多尺寸 ico 里挑合适的帧。
+//
+// 路线与旧版托盘一致：内嵌 ico 落临时文件，LoadImageW 带 LR_LOADFROMFILE
+// 从文件取帧。不走 exe 资源段按 ID 取——goversioninfo 生成的 syso 资源 ID
+// 不固定，取不到就会回落系统默认方块，标题栏/任务栏就成了灰块。
 func loadIcon(hInst win32.HINSTANCE, size int32) win32.HICON {
-	// MAKEINTRESOURCE(1) 就是「指针值等于 1」
-	name := win32.PWSTR(unsafe.Pointer(uintptr(1)))
-	if h, _ := win32.LoadImageW(hInst, name, win32.IMAGE_ICON, size, size, win32.LR_DEFAULTCOLOR); h != 0 {
+	dir := filepath.Join(meta.ConfigDir, "rt")
+	_ = os.MkdirAll(dir, 0o755)
+	icoPath := filepath.Join(dir, "app.ico")
+	// 图标字节固定，启动时覆盖写一次即可；写失败后面取文件会回落默认图标。
+	_ = os.WriteFile(icoPath, iconICO, 0o644)
+	p, err := syscall.UTF16PtrFromString(icoPath)
+	if err != nil {
+		return fallbackIcon()
+	}
+	h, _ := win32.LoadImageW(hInst, win32.PWSTR(unsafe.Pointer(p)), win32.IMAGE_ICON, size, size, win32.LR_LOADFROMFILE|win32.LR_DEFAULTCOLOR)
+	if h != 0 {
 		return win32.HICON(h)
 	}
+	return fallbackIcon()
+}
+
+// fallbackIcon 取不到品牌图标时退回系统默认应用图标，绝不让句柄为空导致窗口类注册失败。
+func fallbackIcon() win32.HICON {
 	ico, _ := win32.LoadIconW(0, win32.IDI_APPLICATION)
 	return ico
 }
@@ -302,6 +325,9 @@ func startWebView(opts Options) (err error) {
 	if v := WebView2Version(); v == "" {
 		return errors.New("这台电脑没有 WebView2 运行时：Win11 自带，Win10 请安装新版 Microsoft Edge 后重试")
 	} else {
+		// 回填到自检元信息：selfcheck 读 meta.WebView2 判定运行时是否就绪，
+		// 不回填的话自检永远亮红叉（即使控件已经正常跑起来）。
+		meta.WebView2 = v
 		logInfo("WebView2 运行时 %s", v)
 	}
 
