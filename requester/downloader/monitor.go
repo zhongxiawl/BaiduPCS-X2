@@ -127,6 +127,11 @@ func (mt *Monitor) NumLeftWorkers() (num int) {
 	return
 }
 
+//ShowWorkers 当前 worker 总数，供调试输出使用
+func (mt *Monitor) ShowWorkers() int {
+	return len(mt.workers)
+}
+
 //SetReloadWorker 是否重载worker
 func (mt *Monitor) SetReloadWorker(b bool) {
 	mt.isReloadWorker = b

@@ -148,7 +148,7 @@ type (
 		isSetPanUA  bool
 		fixPCSAddr  bool
 		ph          *panhome.PanHome
-		cacheOpMap  cachemap.CacheOpMap
+		cacheOpMap  *cachemap.CacheOpMap
 	}
 
 	userInfoJSON struct {
@@ -264,6 +264,9 @@ func (pcs *BaiduPCS) lazyInit() {
 	if pcs.ph == nil {
 		pcs.ph = panhome.NewPanHome(pcs.client)
 	}
+	if pcs.cacheOpMap == nil {
+		pcs.cacheOpMap = &cachemap.CacheOpMap{}
+	}
 	if !pcs.isSetPanUA {
 		pcs.panUA = NetdiskUA
 	}
@@ -368,6 +371,8 @@ func (pcs *BaiduPCS) SetPCSAddr(addr string) {
 }
 
 func (pcs *BaiduPCS) CopyPCS() *BaiduPCS {
+	// CacheOpMap 内含 sync.Map，不能按值复制；副本共享同一个并发安全缓存。
+	pcs.lazyInit()
 	return &BaiduPCS{
 		appID:       pcs.appID,
 		isHTTPS:     pcs.isHTTPS,

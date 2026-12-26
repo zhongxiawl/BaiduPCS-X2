@@ -3,7 +3,6 @@ package converter
 
 import (
 	"github.com/mattn/go-runewidth"
-	"reflect"
 	"strconv"
 	"strings"
 	"unicode"
@@ -15,24 +14,22 @@ const (
 	InvalidChars = `\/:*?"<>|`
 )
 
-// ToString unsafe 转换, 将 []byte 转换为 string
+// ToString 零拷贝将 []byte 转换为 string。
+// 调用方不得在返回字符串仍被使用时修改原切片内容。
 func ToString(p []byte) string {
-	return *(*string)(unsafe.Pointer(&p))
+	return unsafe.String(unsafe.SliceData(p), len(p))
 }
 
-// ToBytes unsafe 转换, 将 string 转换为 []byte
+// ToBytes 零拷贝将 string 转换为只读 []byte 视图。
+// 返回值的容量与长度一致；严禁修改返回切片，否则可能破坏字符串只读内存。
 func ToBytes(str string) []byte {
-	strHeader := (*reflect.StringHeader)(unsafe.Pointer(&str))
-	return *(*[]byte)(unsafe.Pointer(&reflect.SliceHeader{
-		Data: strHeader.Data,
-		Len:  strHeader.Len,
-		Cap:  strHeader.Len,
-	}))
+	return unsafe.Slice(unsafe.StringData(str), len(str))
 }
 
-// ToBytesUnsafe unsafe 转换, 请确保转换后的 []byte 不涉及 cap() 操作, 将 string 转换为 []byte
+// ToBytesUnsafe 是 ToBytes 的兼容别名；返回值同样只允许读取。
+// 历史实现直接把两字段 string 头当三字段 slice 头，容量来自越界内存，已修正。
 func ToBytesUnsafe(str string) []byte {
-	return *(*[]byte)(unsafe.Pointer(&str))
+	return ToBytes(str)
 }
 
 // IntToBool int 类型转换为 bool

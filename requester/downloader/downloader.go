@@ -294,17 +294,22 @@ func (der *Downloader) Execute() error {
 		if err != nil {
 			return err
 		}
+		if resp == nil {
+			return errors.New("下载地址检测未返回响应")
+		}
 
-		// 检测网络错误
+		// 检测网络错误；无论状态如何，探测响应体都必须在这里关闭，
+		// 否则每次下载都会泄漏一个连接，长任务会耗尽连接池。
 		switch resp.StatusCode / 100 {
 		case 2: // succeed
 		case 4, 5: // error
+			var bodyErr error
 			if der.statusCodeBodyCheckFunc != nil {
-				err = der.statusCodeBodyCheckFunc(resp.Body)
-				resp.Body.Close() // 关闭连接
-				if err != nil {
-					return err
-				}
+				bodyErr = der.statusCodeBodyCheckFunc(resp.Body)
+			}
+			_ = resp.Body.Close()
+			if bodyErr != nil {
+				return bodyErr
 			}
 			return errors.New(resp.Status)
 		}
