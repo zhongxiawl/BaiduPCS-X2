@@ -216,7 +216,7 @@ func TestRegisterAllMethods(t *testing.T) {
 		"dialog.pick-files", "dialog.pick-folder",
 		"shell.open-folder",
 		"recycle.list", "recycle.restore", "recycle.delete", "recycle.clear",
-		"offline.list", "offline.add", "offline.cancel", "offline.delete",
+		"offline.list", "offline.add", "offline.cancel", "offline.delete", "offline.clear",
 		"share.create", "share.list", "share.cancel",
 		"share.parse", "share.transfer",
 		"log.tail", "selfcheck",

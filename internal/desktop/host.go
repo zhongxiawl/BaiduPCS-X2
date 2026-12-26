@@ -106,6 +106,7 @@ func RegisterAll(b *Bridge) {
 	b.Register("offline.add", offlineAdd)
 	b.Register("offline.cancel", offlineCancel)
 	b.Register("offline.delete", offlineDelete)
+	b.Register("offline.clear", offlineClear)
 	b.Register("log.tail", logTail)
 	b.Register("selfcheck", selfCheck)
 	// 恢复上次运行的任务历史（中断任务仅留档，不复活子进程）。

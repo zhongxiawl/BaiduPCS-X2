@@ -255,6 +255,7 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
 }
 .btn:hover { filter: brightness(1.08); }
 .btn.ghost { background: transparent; border-color: var(--line2); color: var(--text); }
+.btn.ghost.danger { color: #ff8b8b; border-color: rgba(255,139,139,.4); }
 .checks { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .check {
   display: flex; gap: 10px; align-items: center;
@@ -415,6 +416,7 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
         <h3>离线下载</h3>
         <div class="row-gap">
           <button class="btn ghost" id="btnOfflineRefresh">刷新</button>
+          <button class="btn ghost danger" id="btnOfflineClear">清空记录</button>
         </div>
       </div>
       <div class="offline-form">
@@ -1070,6 +1072,15 @@ function renderOffline() {
 }
 
 $('btnOfflineRefresh').addEventListener('click', loadOffline);
+$('btnOfflineClear').addEventListener('click', async () => {
+  if (!OFF.items.length) { toast('暂无记录可清空'); return; }
+  if (!confirm('确定清空全部离线下载任务记录？')) return;
+  try {
+    const r = await call('offline.clear', {});
+    toast('已清空' + (r.cleared ? ' ' + r.cleared + ' 条' : ''));
+    loadOffline();
+  } catch (err) { toast(err.message, true); }
+});
 $('btnOfflineAdd').addEventListener('click', async () => {
   const urls = $('offlineUrls').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
   const dir = $('offlineDir').value.trim();

@@ -177,3 +177,16 @@ func decodeOfflineIDs(raw json.RawMessage) ([]int64, error) {
 	}
 	return p.IDs, nil
 }
+
+// offlineClear 清空全部离线下载任务记录（上游 ClearTask）。
+func offlineClear(_ context.Context, _ json.RawMessage) (any, error) {
+	pcs, err := requireLogin()
+	if err != nil {
+		return nil, err
+	}
+	total, pe := pcs.CloudDlClearTask()
+	if pe != nil {
+		return nil, errors.New(pe.Error())
+	}
+	return map[string]any{"cleared": total}, nil
+}
