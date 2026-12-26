@@ -212,6 +212,7 @@ func TestRegisterAllMethods(t *testing.T) {
 		"fs.ls", "fs.meta", "fs.search",
 		"fs.mkdir", "fs.remove", "fs.rename", "fs.move", "fs.copy",
 		"task.list", "task.stats", "task.cancel", "task.remove", "task.clear",
+		"task.download", "task.upload",
 		"log.tail", "selfcheck",
 	}
 	got := b.Methods()
@@ -388,5 +389,42 @@ func TestFsRenameInvalidName(t *testing.T) {
 	_, err := fsRename(context.Background(), json.RawMessage(`{"path":"/a/b.txt","newName":"x/y.txt"}`))
 	if err == nil || !strings.Contains(err.Error(), "名称无效") {
 		t.Fatalf("含斜杠的新名应报错: %v", err)
+	}
+}
+
+// TestTaskDownloadRejectsEmpty 下载未选文件必须报错
+func TestTaskDownloadRejectsEmpty(t *testing.T) {
+	_, err := taskDownload(context.Background(), json.RawMessage(`{"paths":[]}`))
+	if err == nil || !strings.Contains(err.Error(), "请选择") {
+		t.Fatalf("空下载列表应报错: %v", err)
+	}
+}
+
+// TestTaskDownloadRejectsRoot 不能直接下载根目录
+func TestTaskDownloadRejectsRoot(t *testing.T) {
+	_, err := taskDownload(context.Background(), json.RawMessage(`{"paths":["/"]}`))
+	if err == nil || !strings.Contains(err.Error(), "根目录") {
+		t.Fatalf("下载根目录应报错: %v", err)
+	}
+}
+
+// TestTaskUploadRejectsEmpty 上传未选本地路径必须报错
+func TestTaskUploadRejectsEmpty(t *testing.T) {
+	_, err := taskUpload(context.Background(), json.RawMessage(`{"localPaths":[],"targetDir":"/"}`))
+	if err == nil || !strings.Contains(err.Error(), "本地文件") {
+		t.Fatalf("空上传列表应报错: %v", err)
+	}
+}
+
+// TestDetectFailure 命中失败特征与正常行不命中
+func TestDetectFailure(t *testing.T) {
+	if m := detectFailure([]string{"[0] 提示", "未登录，请先登录"}); m == "" {
+		t.Fatal("未登录应被识别为失败")
+	}
+	if m := detectFailure([]string{"下载结束, 时间: 0s, 数据总量: 0B", "上传文件成功, 保存到网盘路径: /a"}); m != "" {
+		t.Fatalf("正常完成行不应判失败: %q", m)
+	}
+	if m := detectFailure([]string{"正在重试, 跳过秒传失败"}); m != "" {
+		t.Fatalf("重试/跳过行不应判失败: %q", m)
 	}
 }

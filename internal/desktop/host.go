@@ -79,6 +79,9 @@ func RegisterAll(b *Bridge) {
 	b.Register("task.cancel", taskCancel)
 	b.Register("task.remove", taskRemove)
 	b.Register("task.clear", taskClear)
+	// 传输执行器（子进程跑 CLI 子命令）
+	b.Register("task.download", taskDownload)
+	b.Register("task.upload", taskUpload)
 	b.Register("log.tail", logTail)
 	b.Register("selfcheck", selfCheck)
 }

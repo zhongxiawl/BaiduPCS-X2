@@ -742,12 +742,24 @@ async function doRemove() {
   } catch (err) { toast(err.message, true); }
 }
 
+// 下载：入队子进程下载任务，保存目录留空由后端回退全局下载目录。
+async function doDownload() {
+  const e = S.selected;
+  if (!e) return;
+  try {
+    await call('task.download', { paths: [e.path] });
+    toast('已加入下载任务');
+    loadTasks();
+  } catch (err) { toast(err.message, true); }
+}
+
 $('ctx').addEventListener('click', (ev) => {
   const act = ev.target.dataset && ev.target.dataset.act;
   if (!act || !S.selected) return;
   $('ctx').hidden = true;
   switch (act) {
     case 'open': openEntry(S.selected); break;
+    case 'download': doDownload(); break;
     case 'rename': doRename(); break;
     case 'move': doCpMv(false); break;
     case 'copy': doCpMv(true); break;
@@ -784,6 +796,7 @@ function renderTasks(tasks) {
     return '<div class="task-row">' +
       '<div class="t-main"><div class="t-title">' + escapeHtml(t.title || t.detail) + '</div>' +
       '<div class="t-detail">' + escapeHtml(t.detail || '') + ' · ' + st +
+      (t.localDir ? ' · 保存到 ' + escapeHtml(t.localDir) : '') +
       (t.message ? ' · ' + escapeHtml(t.message) : '') + '</div></div>' +
       '<div class="t-side"><div class="t-pct">' + pct.toFixed(0) + '%</div>' + action + '</div></div>';
   }).join('');
