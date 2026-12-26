@@ -574,13 +574,17 @@ function toast(text, bad) {
 
 // ---------------------------------------------------------------- 视图切换
 
+let viewTimer = null;
+function clearViewTimer() { if (viewTimer) { clearInterval(viewTimer); viewTimer = null; } }
+
 function switchView(v) {
   S.view = v;
   document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
   document.querySelectorAll('.view').forEach((s) => s.classList.toggle('shown', s.id === 'view-' + v));
+  clearViewTimer();
   if (v === 'diagnose') loadDiagnose();
   if (v === 'recycle') loadRecycle();
-  if (v === 'offline') loadOffline();
+  if (v === 'offline') { loadOffline(); viewTimer = setInterval(loadOffline, 15000); }
   if (v === 'share') loadShares();
 }
 
