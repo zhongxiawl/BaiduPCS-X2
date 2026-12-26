@@ -95,6 +95,9 @@ func RegisterAll(b *Bridge) {
 	b.Register("share.create", shareCreate)
 	b.Register("share.list", shareList)
 	b.Register("share.cancel", shareCancel)
+	// 外链解析浏览 + 转存
+	b.Register("share.parse", shareParse)
+	b.Register("share.transfer", shareTransfer)
 	// 离线下载
 	b.Register("offline.list", offlineList)
 	b.Register("offline.add", offlineAdd)

@@ -218,6 +218,7 @@ func TestRegisterAllMethods(t *testing.T) {
 		"recycle.list", "recycle.restore", "recycle.delete", "recycle.clear",
 		"offline.list", "offline.add", "offline.cancel", "offline.delete",
 		"share.create", "share.list", "share.cancel",
+		"share.parse", "share.transfer",
 		"log.tail", "selfcheck",
 	}
 	got := b.Methods()

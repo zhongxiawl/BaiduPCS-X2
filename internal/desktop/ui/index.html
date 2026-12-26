@@ -246,6 +246,9 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
 .offline-form { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .offline-form textarea { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 8px; font: inherit; resize: vertical; }
 .offline-form textarea:focus { border-color: var(--accent); outline: none; }
+.share-sub { margin: 16px 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.ext-row { display: flex; align-items: center; gap: 8px; }
+.ext-row input[type=checkbox] { accent-color: var(--accent); }
 .btn {
   height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid transparent;
   background: var(--accent); color: #fff; font: inherit; font-size: 12.5px; cursor: pointer;
@@ -370,11 +373,27 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
     <!-- 分享 -->
     <section class="view" id="view-share">
       <div class="diag-head">
-        <h3>我的分享</h3>
+        <h3>分享与转存</h3>
         <div class="row-gap">
-          <button class="btn ghost" id="btnShareRefresh">刷新</button>
+          <button class="btn ghost" id="btnShareRefresh">刷新我的分享</button>
         </div>
       </div>
+      <div class="offline-form">
+        <div class="row-gap">
+          <input id="extLink" class="search" placeholder="粘贴普通分享链接 https://pan.baidu.com/s/1xxxx" style="flex:1" />
+          <input id="extPwd" class="search" placeholder="提取码" style="width:92px" />
+        </div>
+        <div class="row-gap">
+          <input id="extDir" class="search" placeholder="保存到网盘目录（留空为 /我的转存）" style="flex:1" />
+          <button class="btn ghost" id="btnExtParse">解析浏览</button>
+        </div>
+      </div>
+      <div class="list" id="extList"><div class="empty">粘贴链接后解析分享内容</div></div>
+      <div class="row-gap" id="extActionBar" hidden>
+        <label class="row-gap" style="align-items:center"><input type="checkbox" id="extCollect" /> 多选整合进一个子目录</label>
+        <button class="btn" id="btnExtTransfer">转存选中</button>
+      </div>
+      <h4 class="share-sub">我的分享</h4>
       <div class="list" id="shareList"><div class="empty">暂无分享</div></div>
     </section>
 
@@ -917,6 +936,7 @@ $('btnTaskClear').addEventListener('click', async () => {
 const RCY = { items: [] };
 const OFF = { items: [] };
 const SH = { items: [] };
+const EXT = { link: '', pwd: '', saveDir: '', dir: '/', entries: [], checked: new Map(), shortUrl: '' };
 
 async function loadRecycle() {
   let d;
@@ -1119,6 +1139,105 @@ async function doShareSelected() {
     loadShares();
   } catch (err) { toast(err.message, true); }
 }
+
+// ---- 外链解析浏览 + 转存 ----
+
+function extHumanSize(n) {
+  if (!n) return '';
+  if (n < 1024) return n + ' B';
+  const u = ['KB', 'MB', 'GB', 'TB'];
+  let v = n, i = -1;
+  do { v /= 1024; i++; } while (v >= 1024 && i < u.length - 1);
+  return v.toFixed(1) + ' ' + u[i];
+}
+
+async function parseExt(dir) {
+  if (dir === undefined) {
+    EXT.link = $('extLink').value.trim();
+    EXT.pwd = $('extPwd').value.trim();
+    EXT.saveDir = $('extDir').value.trim();
+    if (!EXT.link) { toast('请输入分享链接', true); return; }
+    EXT.dir = '/';
+  }
+  let d;
+  try {
+    d = await call('share.parse', { link: EXT.link, pwd: EXT.pwd, dir: EXT.dir, page: 1 });
+  } catch (e) {
+    $('extList').innerHTML = '<div class="empty">' + escapeHtml(e.message) + '</div>';
+    $('extActionBar').hidden = true;
+    return;
+  }
+  EXT.dir = d.dir || '/';
+  EXT.entries = d.entries || [];
+  EXT.shortUrl = d.shortUrl || '';
+  renderExt();
+}
+
+function renderExt() {
+  const box = $('extList');
+  if (!EXT.entries.length) {
+    box.innerHTML = '<div class="empty">该分享目录为空</div>';
+    $('extActionBar').hidden = true;
+    return;
+  }
+  let head = '';
+  if (EXT.dir && EXT.dir !== '/') {
+    head = '<div class="task-row ext-row" data-up="1"><span class="ico">↩</span><div class="t-main"><div class="t-title">.. 返回上级</div></div></div>';
+  }
+  const rows = EXT.entries.map((it) => {
+    const id = it.fsid;
+    const checked = EXT.checked.has(id) ? 'checked' : '';
+    const meta = it.isDir ? '文件夹' : (extHumanSize(it.size) || '');
+    const name = escapeHtml(it.name || '(未命名)');
+    const title = it.isDir
+      ? '<span class="ext-dir" data-fsid="' + id + '">📁 ' + name + '</span>'
+      : '📄 ' + name;
+    return '<div class="task-row ext-row">' +
+      '<input type="checkbox" data-fsid="' + id + '" ' + checked + ' />' +
+      '<div class="t-main"><div class="t-title">' + title + '</div>' +
+      '<div class="t-detail">' + escapeHtml(meta) + '</div></div></div>';
+  }).join('');
+  box.innerHTML = head + rows;
+  $('extActionBar').hidden = EXT.checked.size === 0;
+
+  box.querySelectorAll('input[type=checkbox]').forEach((c) => c.addEventListener('change', () => {
+    const id = Number(c.dataset.fsid);
+    const it = EXT.entries.find((x) => x.fsid === id) || {};
+    if (c.checked) EXT.checked.set(id, { name: it.name, path: it.path });
+    else EXT.checked.delete(id);
+    $('extActionBar').hidden = EXT.checked.size === 0;
+  }));
+  box.querySelectorAll('.ext-dir').forEach((el) => el.addEventListener('click', () => {
+    const it = EXT.entries.find((x) => x.fsid === Number(el.dataset.fsid)) || {};
+    if (it.path) { EXT.dir = it.path; parseExt(EXT.dir); }
+  }));
+  const up = box.querySelector('[data-up]');
+  if (up) up.addEventListener('click', () => {
+    // 上级目录取当前路径的父级；根由后端按空串处理。
+    const parent = EXT.dir.split('/').filter(Boolean).slice(0, -1).join('/');
+    EXT.dir = parent ? '/' + parent : '/';
+    parseExt(EXT.dir);
+  });
+}
+
+$('btnExtParse').addEventListener('click', () => parseExt());
+
+$('btnExtTransfer').addEventListener('click', async () => {
+  if (!EXT.checked.size) { toast('请先勾选要转存的项目', true); return; }
+  const fsIds = [], names = [];
+  EXT.checked.forEach((v, id) => { fsIds.push(id); names.push(v.name); });
+  try {
+    const r = await call('share.transfer', {
+      link: EXT.link, pwd: EXT.pwd, dir: EXT.saveDir,
+      fsIds, names, collect: $('extCollect').checked,
+    });
+    toast('转存成功：' + (r.names || names.length + ' 项'));
+    EXT.checked.clear();
+    EXT.entries = [];
+    $('extList').innerHTML = '<div class="empty">转存完成，可在文件列表中查看</div>';
+    $('extActionBar').hidden = true;
+  } catch (err) { toast(err.message, true); }
+});
 
 // ---------------------------------------------------------------- 账号 / 配额
 
