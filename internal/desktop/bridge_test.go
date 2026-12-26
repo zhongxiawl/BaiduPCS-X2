@@ -213,6 +213,7 @@ func TestRegisterAllMethods(t *testing.T) {
 		"fs.mkdir", "fs.remove", "fs.rename", "fs.move", "fs.copy",
 		"task.list", "task.stats", "task.cancel", "task.remove", "task.clear",
 		"task.download", "task.upload",
+		"dialog.pick-files", "dialog.pick-folder",
 		"log.tail", "selfcheck",
 	}
 	got := b.Methods()

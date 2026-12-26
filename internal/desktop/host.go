@@ -82,6 +82,9 @@ func RegisterAll(b *Bridge) {
 	// 传输执行器（子进程跑 CLI 子命令）
 	b.Register("task.download", taskDownload)
 	b.Register("task.upload", taskUpload)
+	// 本地文件 / 目录选择对话框（网页拿不到绝对路径，由壳层弹系统对话框）
+	b.Register("dialog.pick-files", dialogPickFiles)
+	b.Register("dialog.pick-folder", dialogPickFolder)
 	b.Register("log.tail", logTail)
 	b.Register("selfcheck", selfCheck)
 }

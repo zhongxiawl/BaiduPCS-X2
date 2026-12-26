@@ -329,6 +329,7 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
       <button class="icon-btn" id="btnUp" title="上一级">↑</button>
       <button class="icon-btn" id="btnRefresh" title="刷新">⟳</button>
       <button class="icon-btn" id="btnMkdir" title="新建文件夹">＋</button>
+      <button class="icon-btn" id="btnUpload" title="上传文件到当前目录">⬆</button>
       <div class="crumb" id="crumb">/</div>
       <div class="spacer"></div>
       <input id="search" class="search" placeholder="在当前目录筛选…" />
@@ -753,6 +754,21 @@ async function doDownload() {
   } catch (err) { toast(err.message, true); }
 }
 
+// 上传：先弹系统文件选择器取本地绝对路径，再入队上传任务到当前网盘目录。
+async function doUpload() {
+  let r;
+  try {
+    r = await call('dialog.pick-files', { multiple: true });
+  } catch (err) { toast(err.message, true); return; }
+  const paths = (r && r.paths) || [];
+  if (!paths.length) return; // 用户取消选择
+  try {
+    await call('task.upload', { localPaths: paths, targetDir: S.path || '/' });
+    toast('已加入上传任务');
+    loadTasks();
+  } catch (err) { toast(err.message, true); }
+}
+
 $('ctx').addEventListener('click', (ev) => {
   const act = ev.target.dataset && ev.target.dataset.act;
   if (!act || !S.selected) return;
@@ -769,6 +785,7 @@ $('ctx').addEventListener('click', (ev) => {
 });
 
 $('btnMkdir').addEventListener('click', doMkdir);
+$('btnUpload').addEventListener('click', doUpload);
 
 // ---- 传输任务视图 ----
 
