@@ -369,10 +369,13 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
 
     <!-- 分享 -->
     <section class="view" id="view-share">
-      <div class="placeholder">
-        <h3>分享与转存</h3>
-        <p>选择性转存、并发转存、会话失效自动重取，都会在新内核里以同一套方法表重建。</p>
+      <div class="diag-head">
+        <h3>我的分享</h3>
+        <div class="row-gap">
+          <button class="btn ghost" id="btnShareRefresh">刷新</button>
+        </div>
       </div>
+      <div class="list" id="shareList"><div class="empty">暂无分享</div></div>
     </section>
 
     <!-- 回收站 -->
@@ -559,6 +562,7 @@ function switchView(v) {
   if (v === 'diagnose') loadDiagnose();
   if (v === 'recycle') loadRecycle();
   if (v === 'offline') loadOffline();
+  if (v === 'share') loadShares();
 }
 
 document.querySelectorAll('.nav-item').forEach((b) => {
@@ -835,6 +839,7 @@ $('ctx').addEventListener('click', (ev) => {
     case 'rename': doRename(); break;
     case 'move': doCpMv(false); break;
     case 'copy': doCpMv(true); break;
+    case 'share': doShareSelected(); break;
     case 'del': doRemove(); break;
     default: toast('该功能在下一批次接入：' + act);
   }
@@ -911,6 +916,7 @@ $('btnTaskClear').addEventListener('click', async () => {
 
 const RCY = { items: [] };
 const OFF = { items: [] };
+const SH = { items: [] };
 
 async function loadRecycle() {
   let d;
@@ -1037,6 +1043,82 @@ $('btnOfflineAdd').addEventListener('click', async () => {
     loadOffline();
   } catch (err) { toast(err.message, true); }
 });
+
+// ---------------------------------------------------------------- 我的分享
+
+async function loadShares() {
+  let d;
+  try {
+    d = await call('share.list', { page: 1 });
+  } catch (e) {
+    $('shareList').innerHTML = '<div class="empty">' + escapeHtml(e.message) + '</div>';
+    return;
+  }
+  SH.items = d.items || [];
+  renderShares();
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function renderShares() {
+  const box = $('shareList');
+  if (!SH.items.length) {
+    box.innerHTML = '<div class="empty">暂无分享；在文件列表右键选择「分享」即可生成链接</div>';
+    return;
+  }
+  box.innerHTML = SH.items.map((it) => {
+    const meta = [it.path || '', it.valid || '', it.views ? ('浏览 ' + it.views) : '']
+      .filter(Boolean).join(' · ');
+    const linkLine = it.link
+      ? ('<div class="t-detail">' + escapeHtml(it.link) + (it.pwd ? ' 提取码 ' + escapeHtml(it.pwd) : '') + '</div>')
+      : '';
+    const badge = it.expired ? '<span class="badge bad">已过期</span>' : '';
+    return '<div class="task-row">' +
+      '<div class="t-main"><div class="t-title">' + escapeHtml(it.path || '(未命名)') + ' ' + badge + '</div>' +
+      '<div class="t-detail">' + escapeHtml(meta) + '</div>' + linkLine + '</div>' +
+      '<div class="t-side">' +
+      '<button class="mini-btn" data-id="' + it.shareId + '" data-act="copy">复制链接</button>' +
+      '<button class="mini-btn" data-id="' + it.shareId + '" data-act="cancel">取消分享</button>' +
+      '</div></div>';
+  }).join('');
+  box.querySelectorAll('.mini-btn').forEach((b) => b.addEventListener('click', async () => {
+    const id = Number(b.dataset.id), act = b.dataset.act;
+    const item = SH.items.find((x) => x.shareId === id) || {};
+    try {
+      if (act === 'copy') {
+        const text = item.pwd ? (item.link + '?pwd=' + item.pwd) : item.link;
+        const ok = await copyText(text);
+        toast(ok ? '链接已复制' : ('复制失败：' + text), !ok);
+      } else {
+        if (!confirm('取消分享「' + (item.path || '') + '」？访问者将无法再打开')) return;
+        await call('share.cancel', { ids: [id] });
+        toast('已取消分享');
+        loadShares();
+      }
+    } catch (err) { toast(err.message, true); }
+  }));
+}
+
+$('btnShareRefresh').addEventListener('click', loadShares);
+
+async function doShareSelected() {
+  const e = S.selected;
+  if (!e || !e.path) { toast('请先选择要分享的文件或文件夹', true); return; }
+  try {
+    const r = await call('share.create', { paths: [e.path], pwd: '', period: 0, combined: true });
+    const ok = await copyText(r.text || (r.fullLink || r.link));
+    toast('分享已生成' + (ok ? '，链接已复制' : ''), false);
+    switchView('share');
+    loadShares();
+  } catch (err) { toast(err.message, true); }
+}
 
 // ---------------------------------------------------------------- 账号 / 配额
 
