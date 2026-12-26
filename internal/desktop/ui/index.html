@@ -330,6 +330,7 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
       <button class="icon-btn" id="btnRefresh" title="刷新">⟳</button>
       <button class="icon-btn" id="btnMkdir" title="新建文件夹">＋</button>
       <button class="icon-btn" id="btnUpload" title="上传文件到当前目录">⬆</button>
+      <button class="icon-btn" id="btnUploadDir" title="上传目录到当前目录">📁</button>
       <div class="crumb" id="crumb">/</div>
       <div class="spacer"></div>
       <input id="search" class="search" placeholder="在当前目录筛选…" />
@@ -769,6 +770,21 @@ async function doUpload() {
   } catch (err) { toast(err.message, true); }
 }
 
+// 上传目录：弹系统目录选择器，把整个目录入队上传到当前网盘目录。
+async function doUploadDir() {
+  let r;
+  try {
+    r = await call('dialog.pick-folder', {});
+  } catch (err) { toast(err.message, true); return; }
+  const dir = (r && r.path) || '';
+  if (!dir) return; // 用户取消选择
+  try {
+    await call('task.upload', { localPaths: [dir], targetDir: S.path || '/' });
+    toast('已加入上传目录任务');
+    loadTasks();
+  } catch (err) { toast(err.message, true); }
+}
+
 $('ctx').addEventListener('click', (ev) => {
   const act = ev.target.dataset && ev.target.dataset.act;
   if (!act || !S.selected) return;
@@ -786,6 +802,7 @@ $('ctx').addEventListener('click', (ev) => {
 
 $('btnMkdir').addEventListener('click', doMkdir);
 $('btnUpload').addEventListener('click', doUpload);
+$('btnUploadDir').addEventListener('click', doUploadDir);
 
 // ---- 传输任务视图 ----
 
@@ -807,9 +824,15 @@ function renderTasks(tasks) {
   box.innerHTML = tasks.map((t) => {
     const pct = t.totalBytes > 0 ? Math.min(100, t.doneBytes / t.totalBytes * 100) : t.percent || 0;
     const st = TASK_STATUS[t.status] || t.status;
-    const action = (t.status === 'running' || t.status === 'pending')
-      ? '<button class="mini-btn" data-tid="' + t.id + '" data-act="cancel">取消</button>'
-      : '<button class="mini-btn" data-tid="' + t.id + '" data-act="remove">移除</button>';
+    let action;
+    if (t.status === 'running' || t.status === 'pending') {
+      action = '<button class="mini-btn" data-tid="' + t.id + '" data-act="cancel">取消</button>';
+    } else {
+      action = '<button class="mini-btn" data-tid="' + t.id + '" data-act="remove">移除</button>';
+      if (t.localDir) {
+        action += '<button class="mini-btn" data-act="open" data-dir="' + escapeHtml(t.localDir) + '">目录</button>';
+      }
+    }
     return '<div class="task-row">' +
       '<div class="t-main"><div class="t-title">' + escapeHtml(t.title || t.detail) + '</div>' +
       '<div class="t-detail">' + escapeHtml(t.detail || '') + ' · ' + st +
@@ -821,6 +844,7 @@ function renderTasks(tasks) {
     const act = b.dataset.act, tid = b.dataset.tid;
     try {
       if (act === 'cancel') await call('task.cancel', { id: tid });
+      else if (act === 'open') await call('shell.open-folder', { path: b.dataset.dir });
       else await call('task.remove', { id: tid });
       loadTasks();
     } catch (err) { toast(err.message, true); }

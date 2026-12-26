@@ -85,6 +85,7 @@ func RegisterAll(b *Bridge) {
 	// 本地文件 / 目录选择对话框（网页拿不到绝对路径，由壳层弹系统对话框）
 	b.Register("dialog.pick-files", dialogPickFiles)
 	b.Register("dialog.pick-folder", dialogPickFolder)
+	b.Register("shell.open-folder", shellOpenFolder)
 	b.Register("log.tail", logTail)
 	b.Register("selfcheck", selfCheck)
 }

@@ -214,6 +214,7 @@ func TestRegisterAllMethods(t *testing.T) {
 		"task.list", "task.stats", "task.cancel", "task.remove", "task.clear",
 		"task.download", "task.upload",
 		"dialog.pick-files", "dialog.pick-folder",
+		"shell.open-folder",
 		"log.tail", "selfcheck",
 	}
 	got := b.Methods()
@@ -427,5 +428,13 @@ func TestDetectFailure(t *testing.T) {
 	}
 	if m := detectFailure([]string{"正在重试, 跳过秒传失败"}); m != "" {
 		t.Fatalf("重试/跳过行不应判失败: %q", m)
+	}
+}
+
+// TestShellOpenFolderRejectsEmpty 打开目录路径为空必须报错
+func TestShellOpenFolderRejectsEmpty(t *testing.T) {
+	_, err := shellOpenFolder(context.Background(), json.RawMessage(`{"path":"  "}`))
+	if err == nil || !strings.Contains(err.Error(), "路径为空") {
+		t.Fatalf("空目录路径应报错: %v", err)
 	}
 }
