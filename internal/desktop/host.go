@@ -63,7 +63,22 @@ func RegisterAll(b *Bridge) {
 	b.Register("app.info", appInfo)
 	b.Register("account.state", accountState)
 	b.Register("account.quota", accountQuota)
+	b.Register("account.profile", accountProfile)
 	b.Register("fs.ls", fsList)
+	b.Register("fs.meta", fsMeta)
+	b.Register("fs.search", fsSearch)
+	// 整理类写操作（同步直调上游）
+	b.Register("fs.mkdir", fsMkdir)
+	b.Register("fs.remove", fsRemove)
+	b.Register("fs.rename", fsRename)
+	b.Register("fs.move", fsMove)
+	b.Register("fs.copy", fsCopy)
+	// 任务中心骨架
+	b.Register("task.list", taskList)
+	b.Register("task.stats", taskStats)
+	b.Register("task.cancel", taskCancel)
+	b.Register("task.remove", taskRemove)
+	b.Register("task.clear", taskClear)
 	b.Register("log.tail", logTail)
 	b.Register("selfcheck", selfCheck)
 }
@@ -167,6 +182,36 @@ type lsParams struct {
 	Order string `json:"order"` // asc | desc
 }
 
+// toEntry 把上游 FileDirectory 转成前端表格行；路径优先取上游返回的完整 Path，
+// 缺失时按目录 + 文件名拼一个。
+func toEntry(f *baidupcs.FileDirectory, dir string) lsEntry {
+	p := f.Path
+	if p == "" {
+		p = path.Join(dir, f.Filename)
+	}
+	e := lsEntry{
+		Name: f.Filename, Path: p, IsDir: f.Isdir,
+		Size: f.Size, Mtime: f.Mtime, MtimeText: pcstime.FormatTime(f.Mtime), FsID: f.FsID,
+	}
+	if f.Isdir {
+		e.Size, e.SizeText = 0, "-"
+	} else {
+		e.SizeText = converter.ConvertFileSize(f.Size, 2)
+		e.MD5 = f.MD5
+	}
+	return e
+}
+
+// sortEntries 目录优先、同类按名字字典序，搜索与列表共用同一条目顺序。
+func sortEntries(entries []lsEntry) {
+	sort.SliceStable(entries, func(i, j int) bool {
+		if entries[i].IsDir != entries[j].IsDir {
+			return entries[i].IsDir
+		}
+		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
+	})
+}
+
 // fsList 列目录。不做分页：桌面版一次拿全量，前端虚拟滚动处理十万级条目，
 // 比旧版「每翻一页回源一次 + 5 秒 TTL 缓存」更省事也更快（少一次往返）。
 func fsList(_ context.Context, raw json.RawMessage) (any, error) {
@@ -201,28 +246,16 @@ func fsList(_ context.Context, raw json.RawMessage) (any, error) {
 		if f == nil {
 			continue
 		}
-		e := lsEntry{
-			Name: f.Filename, Path: path.Join(dir, f.Filename), IsDir: f.Isdir,
-			Size: f.Size, Mtime: f.Mtime, MtimeText: pcstime.FormatTime(f.Mtime), FsID: f.FsID,
-		}
+		e := toEntry(f, dir)
 		if f.Isdir {
-			e.Size, e.SizeText = 0, "-"
 			dN++
 		} else {
-			e.SizeText = converter.ConvertFileSize(f.Size, 2)
-			e.MD5 = f.MD5
 			fN++
 			totalSize += f.Size
 		}
 		entries = append(entries, e)
 	}
-	// 目录优先、同类按名字排：用户找东西时几乎总是先看文件夹
-	sort.SliceStable(entries, func(i, j int) bool {
-		if entries[i].IsDir != entries[j].IsDir {
-			return entries[i].IsDir
-		}
-		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
-	})
+	sortEntries(entries)
 	return map[string]any{
 		"path":    dir,
 		"parent":  path.Dir(dir),
@@ -231,6 +264,107 @@ func fsList(_ context.Context, raw json.RawMessage) (any, error) {
 			"files": fN, "dirs": dN, "size": totalSize,
 			"sizeText": converter.ConvertFileSize(totalSize, 2),
 		},
+	}, nil
+}
+
+type metaParams struct {
+	Path string `json:"path"`
+}
+
+// fsMeta 取单个文件 / 目录元信息（大小、时间、MD5、是否目录）。
+func fsMeta(_ context.Context, raw json.RawMessage) (any, error) {
+	p, err := Params[metaParams](raw)
+	if err != nil {
+		return nil, err
+	}
+	pcs, err := requireLogin()
+	if err != nil {
+		return nil, err
+	}
+	dir := cleanRemotePath(p.Path)
+	finfo, pcsErr := pcs.FilesDirectoriesMeta(dir)
+	if pcsErr != nil {
+		return nil, errors.New(pcsErr.Error())
+	}
+	if finfo == nil {
+		return nil, errors.New("未找到该文件")
+	}
+	return toEntry(finfo, path.Dir(dir)), nil
+}
+
+// searchParams 目录 / 全盘搜索参数。
+type searchParams struct {
+	Path      string `json:"path"`
+	Keyword   string `json:"keyword"`
+	Recursive bool   `json:"recursive"`
+}
+
+// fsSearch 在上游目录（可递归到全盘）按关键字搜索；结果带完整路径。
+func fsSearch(_ context.Context, raw json.RawMessage) (any, error) {
+	p, err := Params[searchParams](raw)
+	if err != nil {
+		return nil, err
+	}
+	kw := strings.TrimSpace(p.Keyword)
+	if kw == "" {
+		return nil, errors.New("请输入搜索关键字")
+	}
+	pcs, err := requireLogin()
+	if err != nil {
+		return nil, err
+	}
+	dir := cleanRemotePath(p.Path)
+	list, pcsErr := pcs.Search(dir, kw, p.Recursive)
+	if pcsErr != nil {
+		return nil, errors.New(pcsErr.Error())
+	}
+	entries := make([]lsEntry, 0, len(list))
+	var totalSize int64
+	var fN, dN int
+	for _, f := range list {
+		if f == nil {
+			continue
+		}
+		e := toEntry(f, dir)
+		if f.Isdir {
+			dN++
+		} else {
+			fN++
+			totalSize += f.Size
+		}
+		entries = append(entries, e)
+	}
+	sortEntries(entries)
+	return map[string]any{
+		"keyword":   kw,
+		"path":      dir,
+		"recursive": p.Recursive,
+		"entries":   entries,
+		"total": map[string]any{
+			"files": fN, "dirs": dN, "size": totalSize,
+			"sizeText": converter.ConvertFileSize(totalSize, 2),
+		},
+	}, nil
+}
+
+// accountProfile 当前账号资料 + 头像地址；凭证不下发，只给前端展示用字段。
+func accountProfile(_ context.Context, _ json.RawMessage) (any, error) {
+	pcs, err := requireLogin()
+	if err != nil {
+		return nil, err
+	}
+	u := pcsconfig.Config.ActiveUser()
+	workdir := u.Workdir
+	if workdir == "" {
+		workdir = "/"
+	}
+	return map[string]any{
+		"uid":     u.UID,
+		"name":    u.Name,
+		"workdir": workdir,
+		"sex":     u.Sex,
+		"age":     u.Age,
+		"avatar":  fetchAvatarURL(pcs),
 	}, nil
 }
 

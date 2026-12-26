@@ -104,6 +104,15 @@ body::before {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 
+.account-box { display: flex; align-items: center; gap: 10px; padding: 2px 4px; }
+.avatar {
+  width: 34px; height: 34px; border-radius: 50%; object-fit: cover;
+  background: #1b2635; flex: none; border: 1px solid var(--line2);
+}
+.account-meta { display: flex; flex-direction: column; min-width: 0; }
+.account-meta b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.account-meta span { font-size: 11px; color: var(--muted); }
+
 /* ---------------- 主区 ---------------- */
 .main { display: flex; flex-direction: column; min-width: 0; height: 100%; }
 
@@ -193,6 +202,23 @@ body::before {
 }
 
 .empty { padding: 40px; text-align: center; color: var(--muted); font-size: 13px; }
+
+/* 传输任务行 */
+.task-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 10px; border-radius: 8px; margin: 4px 0;
+  border: 1px solid var(--line); background: #101823;
+}
+.task-row .t-main { flex: 1; min-width: 0; }
+.task-row .t-title { font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.task-row .t-detail { font-size: 12px; color: var(--muted); margin-top: 3px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.task-row .t-side { display: flex; align-items: center; gap: 8px; flex: none; }
+.task-row .t-pct { font-size: 12.5px; color: var(--muted); min-width: 44px; text-align: right; }
+.mini-btn {
+  background: #17212f; border: 1px solid #33455c; color: var(--text);
+  border-radius: 6px; padding: 4px 10px; font-size: 12px; cursor: pointer;
+}
+.mini-btn:hover { filter: brightness(1.1); }
 
 .status {
   flex: none; padding: 7px 16px; font-size: 12px; color: var(--muted);
@@ -287,6 +313,13 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
       <div class="quota-top"><span>容量</span><span id="quotaTxt">-</span></div>
       <div class="bar"><i id="quotaBar"></i></div>
     </div>
+    <div class="account-box" id="accountBox" hidden>
+      <img class="avatar" id="avatar" alt="" />
+      <div class="account-meta">
+        <b id="accountName"></b>
+        <span id="accountSub">已登录</span>
+      </div>
+    </div>
     <div class="side-foot" id="account">未登录</div>
   </aside>
 
@@ -295,6 +328,7 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
     <header class="top">
       <button class="icon-btn" id="btnUp" title="上一级">↑</button>
       <button class="icon-btn" id="btnRefresh" title="刷新">⟳</button>
+      <button class="icon-btn" id="btnMkdir" title="新建文件夹">＋</button>
       <div class="crumb" id="crumb">/</div>
       <div class="spacer"></div>
       <input id="search" class="search" placeholder="在当前目录筛选…" />
@@ -313,11 +347,14 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
 
     <!-- 传输任务 -->
     <section class="view" id="view-tasks">
-      <div class="placeholder">
+      <div class="diag-head">
         <h3>传输任务</h3>
-        <p>新版内核已就位，上传/下载/转存执行器将在下一批次接入桥协议。</p>
-        <p class="muted">这一版先验证的是「不依赖浏览器」这件事本身：窗口、图标、前端、后端全部自持。</p>
+        <div class="row-gap">
+          <button class="btn ghost" id="btnTaskRefresh">刷新</button>
+          <button class="btn ghost" id="btnTaskClear">清理已结束</button>
+        </div>
       </div>
+      <div class="list" id="taskList"><div class="empty">暂无任务</div></div>
     </section>
 
     <!-- 分享 -->
@@ -362,6 +399,8 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
       <button data-act="download">下载</button>
       <hr />
       <button data-act="rename">重命名</button>
+      <button data-act="move">移动到…</button>
+      <button data-act="copy">复制到…</button>
       <button data-act="share">分享</button>
       <button data-act="del" class="danger">删除</button>
     </div>
@@ -433,6 +472,7 @@ const S = {
   parent: '/',
   gridMode: false,
   keyword: '',
+  searching: false,
   selected: null,
   loggedIn: false,
 };
@@ -488,6 +528,10 @@ document.querySelectorAll('.nav-item').forEach((b) => {
 async function loadDir(p) {
   $('list').innerHTML = '<div class="empty">正在加载…</div>';
   $('grid').innerHTML = '';
+  // 进目录即退出搜索态，搜索框与关键字一并复位
+  S.searching = false;
+  S.keyword = '';
+  $('search').value = '';
   try {
     const d = await call('fs.ls', { path: p || '/', by: 'name', order: 'asc' });
     S.path = d.path;
@@ -513,9 +557,36 @@ function escapeHtml(s) {
 }
 
 function filtered() {
+  // 后端搜索结果已是最终集，不再做本地二次过滤；目录浏览态才本地筛选当前目录。
+  if (S.searching) return S.all;
   const k = S.keyword.trim().toLowerCase();
   if (!k) return S.all;
   return S.all.filter((e) => e.name.toLowerCase().includes(k));
+}
+
+// doSearch 调后端在当前目录递归搜索；结果带完整路径，复用文件条目渲染。
+let searchTimer = null;
+async function doSearch() {
+  const kw = S.keyword.trim();
+  if (!kw) return;
+  S.searching = true;
+  $('list').innerHTML = '<div class="empty">正在搜索…</div>';
+  $('grid').innerHTML = '';
+  try {
+    const d = await call('fs.search', { path: S.path, keyword: kw, recursive: true });
+    S.all = d.entries || [];
+    $('crumb').textContent = '搜索：' + kw;
+    $('btnUp').disabled = false;
+    renderList();
+    const t = d.total || {};
+    $('status').innerHTML =
+      '<span>' + (t.dirs || 0) + ' 个文件夹</span><span>' + (t.files || 0) + ' 个文件</span><span>共 ' + (t.sizeText || '-') + '</span>';
+  } catch (err) {
+    S.all = [];
+    renderList();
+    $('list').innerHTML = '<div class="empty">' + escapeHtml(err.message) + '</div>';
+    $('status').textContent = '';
+  }
 }
 
 function renderList() {
@@ -586,7 +657,7 @@ function openEntry(e) {
 }
 
 $('btnUp').addEventListener('click', () => { if (S.parent && S.path !== '/') loadDir(S.parent); });
-$('btnRefresh').addEventListener('click', () => loadDir(S.path));
+$('btnRefresh').addEventListener('click', () => { S.searching ? doSearch() : loadDir(S.path); });
 $('btnView').addEventListener('click', () => {
   S.gridMode = !S.gridMode;
   $('btnView').textContent = S.gridMode ? '▤' : '▦';
@@ -595,7 +666,12 @@ $('btnView').addEventListener('click', () => {
   $('grid').hidden = !S.gridMode;
   renderList();
 });
-$('search').addEventListener('input', (e) => { S.keyword = e.target.value; renderList(); });
+$('search').addEventListener('input', (e) => {
+  S.keyword = e.target.value;
+  clearTimeout(searchTimer);
+  if (!S.keyword.trim()) { loadDir(S.path); return; }
+  searchTimer = setTimeout(doSearch, 300);
+});
 
 // ---------------------------------------------------------------- 右键菜单
 
@@ -610,13 +686,134 @@ function showCtx(ev, entry) {
 }
 
 document.addEventListener('click', () => { $('ctx').hidden = true; });
+
+// ---- 整理类写操作（后端已接 fs.mkdir/remove/rename/move/copy）----
+// 注意：WebView2 原生 prompt/confirm 是否弹框，取决于壳层是否处理 ScriptDialogOpening；
+// 真机若不弹，下一批次替换成内联输入框/确认条，后端方法无需改动。
+
+async function doMkdir() {
+  const name = prompt('新文件夹名：');
+  if (name == null) return;
+  const dir = name.trim();
+  if (!dir) return;
+  try {
+    await call('fs.mkdir', { path: (S.path || '/') + '/' + dir });
+    toast('已新建文件夹：' + dir);
+    loadDir(S.path);
+  } catch (err) { toast(err.message, true); }
+}
+
+async function doRename() {
+  const e = S.selected;
+  if (!e) return;
+  const name = prompt('新名称：', e.name);
+  if (name == null) return;
+  const n = name.trim();
+  if (!n) return;
+  try {
+    await call('fs.rename', { path: e.path, newName: n });
+    toast('已重命名');
+    loadDir(S.path);
+  } catch (err) { toast(err.message, true); }
+}
+
+async function doCpMv(isCopy) {
+  const e = S.selected;
+  if (!e) return;
+  const to = prompt(isCopy ? '复制到目录（网盘绝对路径）：' : '移动到目录（网盘绝对路径）：', S.path);
+  if (to == null) return;
+  const dst = to.trim();
+  if (!dst) return;
+  try {
+    await call(isCopy ? 'fs.copy' : 'fs.move', { paths: [e.path], to: dst });
+    toast(isCopy ? '已复制' : '已移动');
+    loadDir(S.path);
+  } catch (err) { toast(err.message, true); }
+}
+
+async function doRemove() {
+  const e = S.selected;
+  if (!e) return;
+  if (!confirm('确定删除「' + e.name + '」？（进回收站）')) return;
+  try {
+    await call('fs.remove', { paths: [e.path] });
+    toast('已删除');
+    loadDir(S.path);
+  } catch (err) { toast(err.message, true); }
+}
+
 $('ctx').addEventListener('click', (ev) => {
   const act = ev.target.dataset && ev.target.dataset.act;
   if (!act || !S.selected) return;
   $('ctx').hidden = true;
-  if (act === 'open') openEntry(S.selected);
-  else toast('该功能在下一批次接入：' + act);
+  switch (act) {
+    case 'open': openEntry(S.selected); break;
+    case 'rename': doRename(); break;
+    case 'move': doCpMv(false); break;
+    case 'copy': doCpMv(true); break;
+    case 'del': doRemove(); break;
+    default: toast('该功能在下一批次接入：' + act);
+  }
 });
+
+$('btnMkdir').addEventListener('click', doMkdir);
+
+// ---- 传输任务视图 ----
+
+const TASK_STATUS = { pending: '等待中', running: '传输中', done: '已完成', failed: '失败', canceled: '已取消' };
+
+async function loadTasks() {
+  let d;
+  try { d = await call('task.list'); } catch (e) { return; }
+  renderTasks(d.tasks || []);
+}
+
+function renderTasks(tasks) {
+  const box = $('taskList');
+  if (!tasks.length) {
+    box.innerHTML = '<div class="empty">暂无任务</div>';
+    updateTaskBadge(0);
+    return;
+  }
+  box.innerHTML = tasks.map((t) => {
+    const pct = t.totalBytes > 0 ? Math.min(100, t.doneBytes / t.totalBytes * 100) : t.percent || 0;
+    const st = TASK_STATUS[t.status] || t.status;
+    const action = (t.status === 'running' || t.status === 'pending')
+      ? '<button class="mini-btn" data-tid="' + t.id + '" data-act="cancel">取消</button>'
+      : '<button class="mini-btn" data-tid="' + t.id + '" data-act="remove">移除</button>';
+    return '<div class="task-row">' +
+      '<div class="t-main"><div class="t-title">' + escapeHtml(t.title || t.detail) + '</div>' +
+      '<div class="t-detail">' + escapeHtml(t.detail || '') + ' · ' + st +
+      (t.message ? ' · ' + escapeHtml(t.message) : '') + '</div></div>' +
+      '<div class="t-side"><div class="t-pct">' + pct.toFixed(0) + '%</div>' + action + '</div></div>';
+  }).join('');
+  box.querySelectorAll('.mini-btn').forEach((b) => b.addEventListener('click', async () => {
+    const act = b.dataset.act, tid = b.dataset.tid;
+    try {
+      if (act === 'cancel') await call('task.cancel', { id: tid });
+      else await call('task.remove', { id: tid });
+      loadTasks();
+    } catch (err) { toast(err.message, true); }
+  }));
+  const active = tasks.filter((t) => t.status === 'running' || t.status === 'pending').length;
+  updateTaskBadge(active);
+}
+
+function updateTaskBadge(n) {
+  const b = $('taskBadge');
+  if (n > 0) { b.hidden = false; b.textContent = n; } else { b.hidden = true; }
+}
+
+$('btnTaskRefresh').addEventListener('click', loadTasks);
+$('btnTaskClear').addEventListener('click', async () => {
+  try {
+    const r = await call('task.clear');
+    toast('已清理 ' + r.removed + ' 个任务');
+    loadTasks();
+  } catch (err) { toast(err.message, true); }
+});
+
+onEvent('task.update', () => loadTasks());
 
 // ---------------------------------------------------------------- 账号 / 配额
 
@@ -624,16 +821,29 @@ async function loadAccount() {
   try {
     const st = await call('account.state');
     S.loggedIn = !!st.loggedIn;
-    const u = st.user;
-    $('account').textContent = S.loggedIn ? (u && u.name ? u.name : '已登录') : '未登录';
-    if (S.loggedIn) {
-      const q = await call('account.quota');
-      $('quota').hidden = false;
-      $('quotaTxt').textContent = q.usedText + ' / ' + q.totalText;
-      $('quotaBar').style.width = Math.min(100, q.ratio) + '%';
-    } else {
+    if (!S.loggedIn) {
+      $('account').textContent = '未登录';
+      $('accountBox').hidden = true;
       $('quota').hidden = true;
+      return;
     }
+    let name = st.user && st.user.name ? st.user.name : '已登录';
+    let avatar = '';
+    try {
+      const p = await call('account.profile');
+      if (p.name) name = p.name;
+      avatar = p.avatar || '';
+    } catch (e) { /* 头像/资料取不到不阻塞主流程 */ }
+    $('account').textContent = name;
+    $('accountBox').hidden = false;
+    $('accountName').textContent = name;
+    const av = $('avatar');
+    if (avatar) { av.src = avatar; av.style.display = ''; }
+    else { av.removeAttribute('src'); av.style.display = 'none'; }
+    const q = await call('account.quota');
+    $('quota').hidden = false;
+    $('quotaTxt').textContent = q.usedText + ' / ' + q.totalText;
+    $('quotaBar').style.width = Math.min(100, q.ratio) + '%';
   } catch (err) {
     $('account').textContent = '状态读取失败';
   }
@@ -689,6 +899,7 @@ async function boot() {
   }
   await loadAccount();
   await loadDir('/');
+  loadTasks();
 }
 
 boot();

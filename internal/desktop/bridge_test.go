@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/qjfoidnh/BaiduPCS-Go/baidupcs"
 )
 
 // collect 收集一段时间内投递到前端的 JSON 文本。
@@ -205,7 +207,13 @@ func TestCleanRemotePath(t *testing.T) {
 func TestRegisterAllMethods(t *testing.T) {
 	b := NewBridge()
 	RegisterAll(b)
-	want := []string{"app.info", "account.state", "account.quota", "fs.ls", "log.tail", "selfcheck"}
+	want := []string{
+		"app.info", "account.state", "account.quota", "account.profile",
+		"fs.ls", "fs.meta", "fs.search",
+		"fs.mkdir", "fs.remove", "fs.rename", "fs.move", "fs.copy",
+		"task.list", "task.stats", "task.cancel", "task.remove", "task.clear",
+		"log.tail", "selfcheck",
+	}
 	got := b.Methods()
 	set := map[string]bool{}
 	for _, m := range got {
@@ -260,5 +268,125 @@ func TestBridgeStringWrappedCall(t *testing.T) {
 	}
 	if resp.ID != "7" || !resp.OK {
 		t.Fatalf("多包一层字符串时应照常执行: %+v", resp)
+	}
+}
+
+// TestSortEntriesDirFirst 目录优先、同类按名字字典序
+func TestSortEntriesDirFirst(t *testing.T) {
+	list := []lsEntry{
+		{Name: "b.txt", IsDir: false},
+		{Name: "c", IsDir: true},
+		{Name: "a", IsDir: true},
+	}
+	sortEntries(list)
+	if !list[0].IsDir || list[0].Name != "a" {
+		t.Fatalf("目录应靠前且按名排序: %+v", list)
+	}
+	if !list[1].IsDir || list[1].Name != "c" {
+		t.Fatalf("目录顺序不对: %+v", list)
+	}
+	if list[2].IsDir {
+		t.Fatalf("文件应排在最后: %+v", list)
+	}
+}
+
+// TestToEntryPrefersPath 条目路径优先取上游返回的完整 Path，缺失时按目录拼接
+func TestToEntryPrefersPath(t *testing.T) {
+	f := &baidupcs.FileDirectory{Filename: "x.txt", Path: "/a/x.txt", Size: 10, Mtime: 1, FsID: 9, Isdir: false}
+	e := toEntry(f, "/a")
+	if e.Path != "/a/x.txt" {
+		t.Fatalf("应取上游 Path: %+v", e)
+	}
+	f2 := &baidupcs.FileDirectory{Filename: "y", Isdir: true}
+	e2 := toEntry(f2, "/a")
+	if e2.Path != "/a/y" {
+		t.Fatalf("缺 Path 时按目录拼接: %+v", e2)
+	}
+	if e2.SizeText != "-" {
+		t.Fatalf("目录大小占位应为 -: %+v", e2)
+	}
+}
+
+// TestFsSearchNeedsKeyword 搜索关键字为空必须报错，不能空搜全盘
+func TestFsSearchNeedsKeyword(t *testing.T) {
+	_, err := fsSearch(context.Background(), json.RawMessage(`{"keyword":"  "}`))
+	if err == nil || !strings.Contains(err.Error(), "关键字") {
+		t.Fatalf("空关键字应报错: %v", err)
+	}
+}
+
+// TestFsSearchNeedsLogin 未登录搜索要给出可读提示
+func TestFsSearchNeedsLogin(t *testing.T) {
+	_, err := fsSearch(context.Background(), json.RawMessage(`{"keyword":"movie"}`))
+	if err == nil || !strings.Contains(err.Error(), "登录") {
+		t.Fatalf("未登录应报错: %v", err)
+	}
+}
+
+// TestTaskManagerFlow 任务入队→取消→清理的完整流程（用独立管理器，不碰全局单例）
+func TestTaskManagerFlow(t *testing.T) {
+	m := NewTaskManager()
+	a := m.Add("download", "电影.zip", "/a/电影.zip")
+	b := m.Add("upload", "照片", "/b/照片")
+
+	if len(m.Snapshots()) != 2 {
+		t.Fatalf("入队后应有 2 个任务: %+v", m.Snapshots())
+	}
+	if a.Status != taskPending {
+		t.Fatalf("新任务应为 pending: %+v", a)
+	}
+
+	// 取消 a
+	if err := m.Cancel(a.ID); err != nil {
+		t.Fatalf("取消失败: %v", err)
+	}
+	if a.Status != taskCanceled {
+		t.Fatalf("取消后状态应为 canceled: %+v", a)
+	}
+	// 重复取消已结束任务不报错
+	if err := m.Cancel(a.ID); err != nil {
+		t.Fatalf("重复取消不应报错: %v", err)
+	}
+
+	// 统计：1 取消 1 等待
+	st := m.Stats()
+	if st["byStatus"].(map[string]int)["canceled"] != 1 || st["byStatus"].(map[string]int)["pending"] != 1 {
+		t.Fatalf("统计对不上: %+v", st)
+	}
+
+	// 移除 b
+	if err := m.Remove(b.ID); err != nil {
+		t.Fatalf("移除失败: %v", err)
+	}
+	if len(m.Snapshots()) != 1 {
+		t.Fatalf("移除后应剩 1 个: %+v", m.Snapshots())
+	}
+	if err := m.Remove("nope"); err == nil {
+		t.Fatal("移除不存在的任务应报错")
+	}
+
+	// 清理已结束任务（a 已取消）
+	if n := m.ClearFinished(); n != 1 {
+		t.Fatalf("应清理 1 个已结束任务，实际 %d", n)
+	}
+	if len(m.Snapshots()) != 0 {
+		t.Fatalf("清理后应为空: %+v", m.Snapshots())
+	}
+}
+
+// TestFsRemoveNeedsLogin 未登录删除要给出可读提示
+func TestFsRemoveNeedsLogin(t *testing.T) {
+	_, err := fsRemove(context.Background(), json.RawMessage(`{"paths":["/a.txt"]}`))
+	if err == nil || !strings.Contains(err.Error(), "登录") {
+		t.Fatalf("未登录应报错: %v", err)
+	}
+}
+
+// TestFsRenameInvalidName 新名称含斜杠必须被拦下
+func TestFsRenameInvalidName(t *testing.T) {
+	// 未登录前先走参数校验：空名、含 /\ 都应在登录校验之前报错
+	_, err := fsRename(context.Background(), json.RawMessage(`{"path":"/a/b.txt","newName":"x/y.txt"}`))
+	if err == nil || !strings.Contains(err.Error(), "名称无效") {
+		t.Fatalf("含斜杠的新名应报错: %v", err)
 	}
 }
