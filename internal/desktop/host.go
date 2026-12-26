@@ -67,6 +67,9 @@ func RegisterAll(b *Bridge) {
 	b.Register("fs.ls", fsList)
 	b.Register("fs.meta", fsMeta)
 	b.Register("fs.search", fsSearch)
+	// 只读浏览增强：递归列目录、取下载直链
+	b.Register("fs.recurse", fsRecurse)
+	b.Register("fs.direct-link", fsDirectLink)
 	// 整理类写操作（同步直调上游）
 	b.Register("fs.mkdir", fsMkdir)
 	b.Register("fs.remove", fsRemove)
@@ -105,6 +108,8 @@ func RegisterAll(b *Bridge) {
 	b.Register("offline.delete", offlineDelete)
 	b.Register("log.tail", logTail)
 	b.Register("selfcheck", selfCheck)
+	// 恢复上次运行的任务历史（中断任务仅留档，不复活子进程）。
+	taskMgr.LoadHistory()
 }
 
 // appInfo 自检用的环境信息：界面、桥、日志位置一目了然，排障时用户截图即可。

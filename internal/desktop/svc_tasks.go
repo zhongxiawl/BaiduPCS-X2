@@ -27,12 +27,18 @@ import (
 
 // 任务状态常量
 const (
-	taskPending  = "pending"  // 已入队，等待执行槽
-	taskRunning  = "running"  // 正在传输
-	taskDone     = "done"     // 成功
-	taskFailed   = "failed"   // 失败
-	taskCanceled = "canceled" // 已取消
+	taskPending     = "pending"     // 已入队，等待执行槽
+	taskRunning     = "running"     // 正在传输
+	taskDone        = "done"        // 成功
+	taskFailed      = "failed"      // 失败
+	taskCanceled    = "canceled"    // 已取消
+	taskInterrupted = "interrupted" // 上次运行中断：旧进程退出，子进程未复活，仅留历史
 )
+
+// terminalStatus 判断是否为终态（不再继续推进）。
+func terminalStatus(s string) bool {
+	return s == taskDone || s == taskFailed || s == taskCanceled || s == taskInterrupted
+}
 
 // Task 一个后台传输任务。
 type Task struct {
@@ -271,6 +277,7 @@ func (t *Task) finish(status, msg string) {
 	t.EndedAt = time.Now().UnixMilli()
 	t.mu.Unlock()
 	taskMgr.publish(t)
+	taskMgr.Persist() // 终态落盘，便于下次启动看到历史
 }
 
 // get 按 ID 取任务（调用方不持锁）。
@@ -322,6 +329,7 @@ func (m *TaskManager) Remove(id string) error {
 		if t.ID == id {
 			m.tasks = append(m.tasks[:i], m.tasks[i+1:]...)
 			m.mu.Unlock()
+			m.Persist()
 			return nil
 		}
 	}
@@ -329,14 +337,14 @@ func (m *TaskManager) Remove(id string) error {
 	return errors.New("任务不存在")
 }
 
-// ClearFinished 移除所有已结束（成功/失败/取消）的任务，返回清理条数。
+// ClearFinished 移除所有已结束（成功/失败/取消/中断）的任务，返回清理条数。
 func (m *TaskManager) ClearFinished() int {
 	m.mu.Lock()
 	kept := m.tasks[:0]
 	removed := 0
 	for _, t := range m.tasks {
 		t.mu.Lock()
-		done := t.Status == taskDone || t.Status == taskFailed || t.Status == taskCanceled
+		done := terminalStatus(t.Status)
 		t.mu.Unlock()
 		if done {
 			removed++
@@ -346,6 +354,9 @@ func (m *TaskManager) ClearFinished() int {
 	}
 	m.tasks = kept
 	m.mu.Unlock()
+	if removed > 0 {
+		m.Persist()
+	}
 	return removed
 }
 
@@ -360,16 +371,79 @@ func (m *TaskManager) Snapshots() []TaskSnapshot {
 	return out
 }
 
-// Stats 汇总进行中 / 等待 / 完成 / 失败数量。
+// Stats 汇总进行中 / 等待 / 完成 / 失败 / 中断数量。
 func (m *TaskManager) Stats() map[string]any {
 	m.mu.Lock()
-	st := map[string]int{"pending": 0, "running": 0, "done": 0, "failed": 0, "canceled": 0}
+	st := map[string]int{"pending": 0, "running": 0, "done": 0, "failed": 0, "canceled": 0, "interrupted": 0}
 	for _, t := range m.tasks {
 		st[t.Status]++
 	}
 	n := len(m.tasks)
 	m.mu.Unlock()
 	return map[string]any{"total": n, "byStatus": st}
+}
+
+// Persist 把当前任务快照原子落盘（锁内拷贝快照，锁外写盘，避免持锁做 IO）。
+// 落盘失败不影响运行：只留历史记录，失败静默忽略，下一次状态变化再写。
+func (m *TaskManager) Persist() {
+	snaps := m.Snapshots()
+	if len(snaps) > taskHistoryMax {
+		snaps = snaps[len(snaps)-taskHistoryMax:]
+	}
+	_ = writeJSONAtomic(taskHistoryFile, snaps)
+}
+
+// LoadHistory 启动时从 tasks.json 恢复上次运行的历史任务。
+// 旧进程里 pending/running 的子进程已随旧进程退出，不能复活，统一标记为 interrupted；
+// 终态任务原样保留。文件不存在（首次运行）或损坏时静默继续，不阻塞启动。
+func (m *TaskManager) LoadHistory() {
+	var snaps []TaskSnapshot
+	if err := readJSONFile(taskHistoryFile, &snaps); err != nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	maxSeq := m.seq
+	for _, s := range snaps {
+		t := &Task{
+			ID:         s.ID,
+			Kind:       s.Kind,
+			Title:      s.Title,
+			Detail:     s.Detail,
+			Status:     s.Status,
+			Message:    s.Message,
+			Percent:    s.Percent,
+			DoneBytes:  s.DoneBytes,
+			TotalBytes: s.TotalBytes,
+			StartedAt:  s.StartedAt,
+			EndedAt:    s.EndedAt,
+			LocalDir:   s.LocalDir,
+			Logs:       append([]string(nil), s.Logs...),
+		}
+		// 旧进程里尚未结束的任务无法复活，仅留作历史。
+		if t.Status == taskPending || t.Status == taskRunning {
+			t.Status = taskInterrupted
+			t.Message = "上次运行中断（进程退出），未自动恢复"
+			if t.EndedAt == 0 {
+				t.EndedAt = time.Now().UnixMilli()
+			}
+		}
+		m.tasks = append(m.tasks, t)
+		// 跟随历史任务编号推进 seq，避免新任务 ID 与历史冲突。
+		if n := parseTaskSeq(t.ID); n > maxSeq {
+			maxSeq = n
+		}
+	}
+	m.seq = maxSeq
+}
+
+// parseTaskSeq 从任务 ID（形如 t-12）解析编号；解析不出返回 0。
+func parseTaskSeq(id string) int64 {
+	var n int64
+	if _, err := fmt.Sscanf(id, "t-%d", &n); err != nil {
+		return 0
+	}
+	return n
 }
 
 // publish 把任务快照推给前端；poster 未注入时 Emit 内部静默丢弃。

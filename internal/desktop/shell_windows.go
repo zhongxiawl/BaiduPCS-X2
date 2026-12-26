@@ -109,6 +109,9 @@ func Run(opts Options) error {
 		return err
 	}
 
+	// 退出前把任务历史落盘一次：仍在 running 的任务下次启动会被标记为中断。
+	defer taskMgr.Persist()
+
 	// 6) 消息循环
 	msgLoop()
 	return nil

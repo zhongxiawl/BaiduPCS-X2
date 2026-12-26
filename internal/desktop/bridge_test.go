@@ -209,7 +209,7 @@ func TestRegisterAllMethods(t *testing.T) {
 	RegisterAll(b)
 	want := []string{
 		"app.info", "account.state", "account.quota", "account.profile",
-		"fs.ls", "fs.meta", "fs.search",
+		"fs.ls", "fs.meta", "fs.search", "fs.recurse", "fs.direct-link",
 		"fs.mkdir", "fs.remove", "fs.rename", "fs.move", "fs.copy",
 		"task.list", "task.stats", "task.cancel", "task.remove", "task.clear",
 		"task.download", "task.upload",

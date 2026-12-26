@@ -464,6 +464,7 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
       <button data-act="move">移动到…</button>
       <button data-act="copy">复制到…</button>
       <button data-act="share">分享</button>
+      <button data-act="direct-link" id="ctxDirectLink">复制下载直链</button>
       <button data-act="del" class="danger">删除</button>
     </div>
   </main>
@@ -750,6 +751,8 @@ function showCtx(ev, entry) {
   S.selected = entry;
   const m = $('ctx');
   m.hidden = false;
+  // 直链只对文件提供；目录没有可下载地址。
+  $('ctxDirectLink').hidden = !!entry.isDir;
   m.style.left = Math.min(ev.clientX, window.innerWidth - 170) + 'px';
   m.style.top = Math.min(ev.clientY, window.innerHeight - 200) + 'px';
 }
@@ -822,6 +825,17 @@ async function doDownload() {
   } catch (err) { toast(err.message, true); }
 }
 
+// 复制下载直链：受 appid 授权限制，拿不到时后端透传错误；直链有时效。
+async function doDirectLink() {
+  const e = S.selected;
+  if (!e) return;
+  try {
+    const r = await call('fs.direct-link', { path: e.path });
+    const ok = await copyText(r.link);
+    toast(ok ? '直链已复制（有时效，受授权限制）' : '已获取直链，但复制失败：' + r.link, !ok);
+  } catch (err) { toast(err.message, true); }
+}
+
 // 上传：先弹系统文件选择器取本地绝对路径，再入队上传任务到当前网盘目录。
 async function doUpload() {
   let r;
@@ -863,6 +877,7 @@ $('ctx').addEventListener('click', (ev) => {
     case 'move': doCpMv(false); break;
     case 'copy': doCpMv(true); break;
     case 'share': doShareSelected(); break;
+    case 'direct-link': doDirectLink(); break;
     case 'del': doRemove(); break;
     default: toast('该功能在下一批次接入：' + act);
   }
