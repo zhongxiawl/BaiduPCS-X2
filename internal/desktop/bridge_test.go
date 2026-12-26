@@ -215,6 +215,7 @@ func TestRegisterAllMethods(t *testing.T) {
 		"task.download", "task.upload",
 		"dialog.pick-files", "dialog.pick-folder",
 		"shell.open-folder",
+		"recycle.list", "recycle.restore", "recycle.delete", "recycle.clear",
 		"log.tail", "selfcheck",
 	}
 	got := b.Methods()
@@ -436,5 +437,34 @@ func TestShellOpenFolderRejectsEmpty(t *testing.T) {
 	_, err := shellOpenFolder(context.Background(), json.RawMessage(`{"path":"  "}`))
 	if err == nil || !strings.Contains(err.Error(), "路径为空") {
 		t.Fatalf("空目录路径应报错: %v", err)
+	}
+}
+
+// TestRecycleDecodeIDs 空 ID 列表必须报错
+func TestRecycleDecodeIDs(t *testing.T) {
+	if _, err := decodeRecycleIDs(json.RawMessage(`{"ids":[]}`)); err == nil || !strings.Contains(err.Error(), "未选择") {
+		t.Fatalf("空 ID 列表应报错: %v", err)
+	}
+	ids, err := decodeRecycleIDs(json.RawMessage(`{"ids":[12,34]}`))
+	if err != nil || len(ids) != 2 {
+		t.Fatalf("ID 解析失败: %v %v", ids, err)
+	}
+}
+
+// TestLeftTimeText 剩余时间格式化
+func TestLeftTimeText(t *testing.T) {
+	cases := map[int]string{90000: "1 天", 4000: "1 小时", 90: "1 分钟", 0: "", -1: ""}
+	for sec, want := range cases {
+		if got := leftTimeText(sec); got != want {
+			t.Errorf("leftTimeText(%d) = %q, want %q", sec, got, want)
+		}
+	}
+}
+
+// TestRecycleClearNeedsConfirm 未确认不能清空回收站
+func TestRecycleClearNeedsConfirm(t *testing.T) {
+	_, err := recycleClear(context.Background(), json.RawMessage(`{"confirm":false}`))
+	if err == nil || !strings.Contains(err.Error(), "不可恢复") {
+		t.Fatalf("未确认清空应报错: %v", err)
 	}
 }

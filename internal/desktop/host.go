@@ -86,6 +86,11 @@ func RegisterAll(b *Bridge) {
 	b.Register("dialog.pick-files", dialogPickFiles)
 	b.Register("dialog.pick-folder", dialogPickFolder)
 	b.Register("shell.open-folder", shellOpenFolder)
+	// 回收站
+	b.Register("recycle.list", recycleList)
+	b.Register("recycle.restore", recycleRestore)
+	b.Register("recycle.delete", recycleDelete)
+	b.Register("recycle.clear", recycleClear)
 	b.Register("log.tail", logTail)
 	b.Register("selfcheck", selfCheck)
 }

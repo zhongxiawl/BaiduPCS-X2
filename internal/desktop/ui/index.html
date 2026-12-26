@@ -305,6 +305,7 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
       </button>
       <button class="nav-item" data-view="tasks"><span class="ico">⇅</span>传输任务<i class="badge" id="taskBadge" hidden>0</i></button>
       <button class="nav-item" data-view="share"><span class="ico">⌘</span>分享</button>
+      <button class="nav-item" data-view="recycle"><span class="ico">♻</span>回收站</button>
       <button class="nav-item" data-view="diagnose"><span class="ico">✚</span>诊断</button>
       <button class="nav-item" data-view="about"><span class="ico">ⓘ</span>关于</button>
     </nav>
@@ -365,6 +366,18 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
         <h3>分享与转存</h3>
         <p>选择性转存、并发转存、会话失效自动重取，都会在新内核里以同一套方法表重建。</p>
       </div>
+    </section>
+
+    <!-- 回收站 -->
+    <section class="view" id="view-recycle">
+      <div class="diag-head">
+        <h3>回收站</h3>
+        <div class="row-gap">
+          <button class="btn ghost" id="btnRecycleRefresh">刷新</button>
+          <button class="btn ghost" id="btnRecycleClear">清空回收站</button>
+        </div>
+      </div>
+      <div class="list" id="recycleList"><div class="empty">暂无内容</div></div>
     </section>
 
     <!-- 诊断 -->
@@ -519,6 +532,7 @@ function switchView(v) {
   document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
   document.querySelectorAll('.view').forEach((s) => s.classList.toggle('shown', s.id === 'view-' + v));
   if (v === 'diagnose') loadDiagnose();
+  if (v === 'recycle') loadRecycle();
 }
 
 document.querySelectorAll('.nav-item').forEach((b) => {
@@ -864,6 +878,66 @@ $('btnTaskClear').addEventListener('click', async () => {
     const r = await call('task.clear');
     toast('已清理 ' + r.removed + ' 个任务');
     loadTasks();
+  } catch (err) { toast(err.message, true); }
+});
+
+// ---------------------------------------------------------------- 回收站
+
+const RCY = { items: [] };
+
+async function loadRecycle() {
+  let d;
+  try {
+    d = await call('recycle.list', { page: 1 });
+  } catch (e) {
+    $('recycleList').innerHTML = '<div class="empty">' + escapeHtml(e.message) + '</div>';
+    return;
+  }
+  RCY.items = d.items || [];
+  renderRecycle();
+}
+
+function renderRecycle() {
+  const box = $('recycleList');
+  if (!RCY.items.length) {
+    box.innerHTML = '<div class="empty">暂无内容</div>';
+    return;
+  }
+  box.innerHTML = RCY.items.map((it) => {
+    const meta = [it.path || '', (it.sizeText && !it.isDir) ? it.sizeText : '', it.leftText ? ('剩余 ' + it.leftText) : '']
+      .filter(Boolean).join(' · ');
+    return '<div class="task-row">' +
+      '<div class="t-main"><div class="t-title">' + escapeHtml(it.name) + '</div>' +
+      '<div class="t-detail">' + escapeHtml(meta) + '</div></div>' +
+      '<div class="t-side">' +
+      '<button class="mini-btn" data-fid="' + it.fsId + '" data-act="restore">还原</button>' +
+      '<button class="mini-btn" data-fid="' + it.fsId + '" data-act="del">彻底删除</button>' +
+      '</div></div>';
+  }).join('');
+  box.querySelectorAll('.mini-btn').forEach((b) => b.addEventListener('click', async () => {
+    const fid = Number(b.dataset.fid), act = b.dataset.act;
+    const item = RCY.items.find((x) => x.fsId === fid) || {};
+    try {
+      if (act === 'restore') {
+        await call('recycle.restore', { ids: [fid] });
+        toast('已还原');
+      } else {
+        if (!confirm('彻底删除「' + (item.name || '') + '」？不可恢复')) return;
+        await call('recycle.delete', { ids: [fid] });
+        toast('已彻底删除');
+      }
+      loadRecycle();
+    } catch (err) { toast(err.message, true); }
+  }));
+}
+
+$('btnRecycleRefresh').addEventListener('click', loadRecycle);
+$('btnRecycleClear').addEventListener('click', async () => {
+  if (!confirm('确定清空回收站？全部项目将不可恢复。')) return;
+  try {
+    const r = await call('recycle.clear', { confirm: true });
+    toast('已清空 ' + (r.cleared || 0) + ' 项');
+    loadRecycle();
   } catch (err) { toast(err.message, true); }
 });
 
