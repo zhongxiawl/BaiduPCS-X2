@@ -93,6 +93,9 @@ body::before {
   border-radius: 9px; background: var(--accent); color: #fff;
   font-size: 11px; font-style: normal; line-height: 17px; text-align: center;
 }
+.badge.ok { background: #2e9e6b; }
+.badge.run { background: #2f7fd1; }
+.badge.bad { background: #7a8794; }
 
 .quota { margin-top: auto; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: #0f1620; }
 .quota-top { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-bottom: 7px; }
@@ -240,6 +243,9 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
 .diag-head { display: flex; align-items: center; justify-content: space-between; }
 .diag-head h3 { margin: 0; font-size: 14px; }
 .row-gap { display: flex; gap: 8px; }
+.offline-form { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.offline-form textarea { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; color: var(--text); padding: 8px; font: inherit; resize: vertical; }
+.offline-form textarea:focus { border-color: var(--accent); outline: none; }
 .btn {
   height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid transparent;
   background: var(--accent); color: #fff; font: inherit; font-size: 12.5px; cursor: pointer;
@@ -306,6 +312,7 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
       <button class="nav-item" data-view="tasks"><span class="ico">⇅</span>传输任务<i class="badge" id="taskBadge" hidden>0</i></button>
       <button class="nav-item" data-view="share"><span class="ico">⌘</span>分享</button>
       <button class="nav-item" data-view="recycle"><span class="ico">♻</span>回收站</button>
+      <button class="nav-item" data-view="offline"><span class="ico">⬇</span>离线下载</button>
       <button class="nav-item" data-view="diagnose"><span class="ico">✚</span>诊断</button>
       <button class="nav-item" data-view="about"><span class="ico">ⓘ</span>关于</button>
     </nav>
@@ -378,6 +385,24 @@ code { background: #182231; padding: 1px 5px; border-radius: 4px; font-size: 12p
         </div>
       </div>
       <div class="list" id="recycleList"><div class="empty">暂无内容</div></div>
+    </section>
+
+    <!-- 离线下载 -->
+    <section class="view" id="view-offline">
+      <div class="diag-head">
+        <h3>离线下载</h3>
+        <div class="row-gap">
+          <button class="btn ghost" id="btnOfflineRefresh">刷新</button>
+        </div>
+      </div>
+      <div class="offline-form">
+        <textarea id="offlineUrls" rows="3" placeholder="资源地址，每行一个（http / 磁力 / 电驴等，受服务端支持范围限制）"></textarea>
+        <div class="row-gap">
+          <input id="offlineDir" class="search" placeholder="保存到网盘目录（留空为根目录）" style="flex:1" />
+          <button class="btn" id="btnOfflineAdd">添加任务</button>
+        </div>
+      </div>
+      <div class="list" id="offlineList"><div class="empty">暂无任务</div></div>
     </section>
 
     <!-- 诊断 -->
@@ -533,6 +558,7 @@ function switchView(v) {
   document.querySelectorAll('.view').forEach((s) => s.classList.toggle('shown', s.id === 'view-' + v));
   if (v === 'diagnose') loadDiagnose();
   if (v === 'recycle') loadRecycle();
+  if (v === 'offline') loadOffline();
 }
 
 document.querySelectorAll('.nav-item').forEach((b) => {
@@ -884,6 +910,7 @@ $('btnTaskClear').addEventListener('click', async () => {
 // ---------------------------------------------------------------- 回收站
 
 const RCY = { items: [] };
+const OFF = { items: [] };
 
 async function loadRecycle() {
   let d;
@@ -942,6 +969,74 @@ $('btnRecycleClear').addEventListener('click', async () => {
 });
 
 onEvent('task.update', () => loadTasks());
+
+// ---------------------------------------------------------------- 离线下载
+
+async function loadOffline() {
+  let d;
+  try {
+    d = await call('offline.list', {});
+  } catch (e) {
+    $('offlineList').innerHTML = '<div class="empty">' + escapeHtml(e.message) + '</div>';
+    return;
+  }
+  OFF.items = d.items || [];
+  renderOffline();
+}
+
+function offlineStatusBadge(status, text) {
+  const cls = status === 0 ? 'ok' : (status === 1 ? 'run' : 'bad');
+  return '<span class="badge ' + cls + '">' + escapeHtml(text || '未知') + '</span>';
+}
+
+function renderOffline() {
+  const box = $('offlineList');
+  if (!OFF.items.length) {
+    box.innerHTML = '<div class="empty">暂无任务</div>';
+    return;
+  }
+  box.innerHTML = OFF.items.map((it) => {
+    const meta = [it.savePath || '', it.fileSizeText || '', it.createText || '']
+      .filter(Boolean).join(' · ');
+    const src = it.sourceUrl ? ('<div class="t-detail">' + escapeHtml(it.sourceUrl) + '</div>') : '';
+    return '<div class="task-row">' +
+      '<div class="t-main"><div class="t-title">' + escapeHtml(it.taskName || '(未命名)') +
+      ' ' + offlineStatusBadge(it.status, it.statusText) + '</div>' +
+      '<div class="t-detail">' + escapeHtml(meta) + '</div>' + src + '</div>' +
+      '<div class="t-side">' +
+      (it.status === 1 ? '<button class="mini-btn" data-id="' + it.taskId + '" data-act="cancel">取消</button>' : '') +
+      '<button class="mini-btn" data-id="' + it.taskId + '" data-act="del">删除记录</button>' +
+      '</div></div>';
+  }).join('');
+  box.querySelectorAll('.mini-btn').forEach((b) => b.addEventListener('click', async () => {
+    const id = Number(b.dataset.id), act = b.dataset.act;
+    try {
+      if (act === 'cancel') {
+        await call('offline.cancel', { ids: [id] });
+        toast('已取消');
+      } else {
+        if (!confirm('删除该离线任务记录？')) return;
+        await call('offline.delete', { ids: [id] });
+        toast('已删除记录');
+      }
+      loadOffline();
+    } catch (err) { toast(err.message, true); }
+  }));
+}
+
+$('btnOfflineRefresh').addEventListener('click', loadOffline);
+$('btnOfflineAdd').addEventListener('click', async () => {
+  const urls = $('offlineUrls').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const dir = $('offlineDir').value.trim();
+  if (!urls.length) { toast('请填写资源地址', true); return; }
+  try {
+    const r = await call('offline.add', { urls, dir });
+    const errs = (r.errors || []).length;
+    toast('已添加 ' + (r.added || []).length + ' 个任务' + (errs ? '，' + errs + ' 个失败' : ''));
+    $('offlineUrls').value = '';
+    loadOffline();
+  } catch (err) { toast(err.message, true); }
+});
 
 // ---------------------------------------------------------------- 账号 / 配额
 

@@ -91,6 +91,11 @@ func RegisterAll(b *Bridge) {
 	b.Register("recycle.restore", recycleRestore)
 	b.Register("recycle.delete", recycleDelete)
 	b.Register("recycle.clear", recycleClear)
+	// 离线下载
+	b.Register("offline.list", offlineList)
+	b.Register("offline.add", offlineAdd)
+	b.Register("offline.cancel", offlineCancel)
+	b.Register("offline.delete", offlineDelete)
 	b.Register("log.tail", logTail)
 	b.Register("selfcheck", selfCheck)
 }

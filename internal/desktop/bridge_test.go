@@ -216,6 +216,7 @@ func TestRegisterAllMethods(t *testing.T) {
 		"dialog.pick-files", "dialog.pick-folder",
 		"shell.open-folder",
 		"recycle.list", "recycle.restore", "recycle.delete", "recycle.clear",
+		"offline.list", "offline.add", "offline.cancel", "offline.delete",
 		"log.tail", "selfcheck",
 	}
 	got := b.Methods()
